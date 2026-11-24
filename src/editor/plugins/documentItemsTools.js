@@ -23,11 +23,14 @@ import { fragmentFromString } from "../../utils/html.js";
 import { widgetButton } from "./sectionsNavDecorations.js";
 import { DOCUMENT_ITEMS, addItemURL, documentItemPosition, findDocumentItem, removeItemURL } from "../utils/documentItems.js";
 import { documentItemResultsHTML } from "../../agent-setup.js";
+import { addPdf, findPdfElements, removePdfElement } from "../utils/pdfAssets.js";
+import { addMessageToLog, showActionMessage } from "../../doc.js";
 
 // Author-mode controls for the agent, knowledge graphs and ontologies, as documentTypeTools does for Document Type:
 // a "−" per entry and a "+ Add …" at the end of each block. A block without entries shows as an empty, unsaved
 // placeholder where it would go, so it can be found. "+ Add …", and /knowledge graph and /ontology, open a search
-// in place: Linked Open Vocabularies, the agent's catalog, or a pasted address.
+// in place: Linked Open Vocabularies, the agent's catalog, or a pasted address. "+ Add PDF" takes a file instead:
+// the PDF element goes into the document where reading happens, and its "−" takes it out again (the file stays).
 
 export const documentItemsToolsKey = new PluginKey("documentItemsTools");
 
@@ -155,6 +158,58 @@ function entryURL(dd, rel) {
 
 const widgetSpec = (key, side) => ({ key, side, ignoreSelection: true, stopEvent: () => true });
 
+function pdfMessage(key, vars = {}) {
+  const message = { content: `<span data-i18n="${key}">${i18n.t(`${key}.textContent`, vars)}</span>`, type: "error", timer: null };
+  addMessageToLog(message, Config.MessageLog);
+  return showActionMessage(document.body, message);
+}
+
+// A PDF chosen from the author's files, added at the end of the document
+function choosePdf(view) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/pdf,.pdf";
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (!file) return;
+    try {
+      await addPdf(view, file, { pos: view.state.doc.content.size });
+    }
+    catch (error) {
+      pdfMessage(error?.notPdf ? "editor.toolbar.pdf.form.not-pdf" : "editor.toolbar.pdf.form.failed", { error: error?.message || "" });
+    }
+  });
+  input.hidden = true;
+  document.body.appendChild(input);
+  input.click();
+}
+
+function pdfAddWidget(view) {
+  return widgetButton({
+    className: "do document-type-add document-item-add document-pdf-add",
+    label: i18n.t("editor.document-items.pdf.add.button.textContent"),
+    icon: Icon[".fas.fa-plus"],
+    onClick: (e) => {
+      e.preventDefault();
+      choosePdf(view);
+    }
+  });
+}
+
+function pdfRemoveWidget(view, id) {
+  return widgetButton({
+    className: "do document-type-remove document-item-remove document-pdf-remove",
+    label: "",
+    icon: Icon[".fas.fa-minus"],
+    title: i18n.t("editor.document-items.pdf.remove.button.title"),
+    onClick: (e) => {
+      e.preventDefault();
+      removePdfElement(view, id);
+    }
+  });
+}
+
 function buildDecorations(doc, open) {
   const decos = [];
 
@@ -183,6 +238,13 @@ function buildDecorations(doc, open) {
     if (kind !== "agent" || !entries) {
       decos.push(Decoration.widget(item.pos + 1 + item.node.content.size, (view) => addOrSearch(view, kind, open), widgetSpec(`${kind}-${state}`, 1)));
     }
+  });
+
+  // "+ Add PDF" after the document details' blocks, and a "−" on every PDF element
+  decos.push(Decoration.widget(documentItemPosition(doc, "document-type"), (view) => pdfAddWidget(view), widgetSpec("pdf-add", 1)));
+
+  findPdfElements(doc).forEach(({ id, pos, node }) => {
+    decos.push(Decoration.widget(pos + node.nodeSize - 1, (view) => pdfRemoveWidget(view, id), widgetSpec(`pdf-remove-${id}`, 1)));
   });
 
   return DecorationSet.create(doc, decos);

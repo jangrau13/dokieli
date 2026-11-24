@@ -18,7 +18,7 @@ limitations under the License.
 import { getLanguageOptionsHTML, getLicenseOptionsHTML, getPublicationStatusOptionsHTML, getResourceTypeOptionsHTML } from "../../doc.js";
 import { getButtonHTML } from "../../ui/buttons.js";
 import { Icon } from "../../ui/icons.js";
-import { formHandlerLanguage, formHandlerLicense, formHandlerInbox, formHandlerInReplyTo, formHandlerPublicationStatus, formHandlerResourceType, formHandlerTestSuite, formHandlerImg, formHandlerTable, formHandlerQuestion, formHandlerQuestionnaireInbox, formHandlerAgent } from "./handlers.js";
+import { formHandlerLanguage, formHandlerLicense, formHandlerInbox, formHandlerInReplyTo, formHandlerPublicationStatus, formHandlerResourceType, formHandlerTestSuite, formHandlerImg, formHandlerTable, formHandlerQuestion, formHandlerQuestionnaireInbox, formHandlerAgent, formHandlerPdf } from "./handlers.js";
 import { getEditorSelectionContext, showAgentChat } from "../../agent.js";
 import { getItemURLs, removeSlashCommand } from "../utils/documentItems.js";
 import { openDocumentItemSearch } from "../plugins/documentItemsTools.js";
@@ -41,7 +41,8 @@ import { questionFormHTML, questionnaireInboxFormHTML, wireQuestionForm } from "
 const SLASH_ALIASES = {
   'agent-run': 'chat',
   'data-source': 'knowledge graph kg dataset sparql',
-  ontology: 'vocabulary vocab'
+  ontology: 'vocabulary vocab',
+  pdf: 'paper article file document'
 };
 
 export class SlashMenu {
@@ -53,7 +54,7 @@ export class SlashMenu {
     this.menuContainer.style.display = "none";
     this.menuContainer.style.position = "absolute";
 
-    this.slashMenuButtons = ['img', 'table', 'toc', 'language', 'license', 'inbox', 'in-reply-to', 'publication-status', 'resource-type', 'test-suite', 'question', 'questionnaire-inbox', 'agent-run', 'agent', 'data-source', 'ontology'].map(button => ({
+    this.slashMenuButtons = ['img', 'table', 'toc', 'language', 'license', 'inbox', 'in-reply-to', 'publication-status', 'resource-type', 'test-suite', 'question', 'questionnaire-inbox', 'agent-run', 'agent', 'data-source', 'ontology', 'pdf'].map(button => ({
       button,
       dom: () => fragmentFromString(getButtonHTML({ button } )).firstChild,
     }));
@@ -72,6 +73,7 @@ export class SlashMenu {
     this.formHandlerQuestion = formHandlerQuestion.bind(this);
     this.formHandlerQuestionnaireInbox = formHandlerQuestionnaireInbox.bind(this);
     this.formHandlerAgent = formHandlerAgent.bind(this);
+    this.formHandlerPdf = formHandlerPdf.bind(this);
 
     //TODO: Create formValidationHandlers to handle `input` and `invalid` event handlers. Move oninput/oninvalid out of form's inline HTML
     this.formEventListeners = {
@@ -87,6 +89,7 @@ export class SlashMenu {
       question: [ { event: 'submit', callback: this.formHandlerQuestion }, { event: 'click', callback: (e) => this.formClickHandler(e, 'question') } ],
       'questionnaire-inbox': [ { event: 'submit', callback: this.formHandlerQuestionnaireInbox }, { event: 'click', callback: (e) => this.formClickHandler(e, 'questionnaire-inbox') } ],
       agent: [ { event: 'submit', callback: this.formHandlerAgent }, { event: 'click', callback: (e) => this.formClickHandler(e, 'agent') } ],
+      pdf: [ { event: 'submit', callback: this.formHandlerPdf }, { event: 'click', callback: (e) => this.formClickHandler(e, 'pdf') } ],
     }
 
     document.getElementById('document-slashmenu')?.remove();
@@ -281,6 +284,7 @@ export class SlashMenu {
       question: questionFormHTML(),
       'questionnaire-inbox': questionnaireInboxFormHTML(),
       agent: this.createAgentWidgetHTML(),
+      pdf: this.createPdfWidgetHTML(),
     }
 
     const popup = fragmentFromString(`<form class="editor-form editor-form-active">${popupContent[button]}</form>`);
@@ -401,6 +405,22 @@ export class SlashMenu {
 
         <div class="editor-form-actions-row">
           <button class="editor-form-submit" data-i18n="editor.toolbar.form.save.button" type="submit">${i18n.t('editor.toolbar.form.save.button.textContent')}</button>
+          <button class="editor-form-cancel" data-i18n="editor.toolbar.form.cancel.button" type="button">${i18n.t('editor.toolbar.form.cancel.button.textContent')}</button>
+        </div>
+      </fieldset>
+    `;
+  }
+
+  // A PDF from the author's files: stored beside the document, and shown in it with the structure read from it
+  createPdfWidgetHTML() {
+    return `
+      <fieldset>
+        <legend data-i18n="editor.toolbar.pdf.form.legend">${i18n.t('editor.toolbar.pdf.form.legend.textContent')}</legend>
+        <label data-i18n="editor.toolbar.pdf.form.file.label" for="pdf-file">${i18n.t('editor.toolbar.pdf.form.file.label.textContent')}</label> <input accept="application/pdf,.pdf" class="editor-form-input" id="pdf-file" name="pdf-file" required="" type="file" />
+        <label data-i18n="editor.toolbar.pdf.form.title.label" for="pdf-title">${i18n.t('editor.toolbar.pdf.form.title.label.textContent')}</label> <input class="editor-form-input" data-i18n="editor.toolbar.pdf.form.title.input" dir="auto" id="pdf-title" name="pdf-title" placeholder="${i18n.t('editor.toolbar.pdf.form.title.input.placeholder')}" type="text" value="" />
+        <p class="pdf-form-status" role="status"></p>
+        <div>
+          <button class="editor-form-submit" data-i18n="editor.toolbar.pdf.form.submit.button" type="submit">${i18n.t('editor.toolbar.pdf.form.submit.button.textContent')}</button>
           <button class="editor-form-cancel" data-i18n="editor.toolbar.form.cancel.button" type="button">${i18n.t('editor.toolbar.form.cancel.button.textContent')}</button>
         </div>
       </fieldset>

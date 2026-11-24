@@ -1,0 +1,73 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1154 >>
+stream
+BT
+/F1 20 Tf 1 0 0 1 72 720 Tm (A Small Paper About Rivers) Tj
+/F1 10 Tf 1 0 0 1 72 690 Tm (Ada Example and Bo Sample) Tj
+/F1 10 Tf 1 0 0 1 72 660 Tm (Abstract. Rivers move water and sediment from their sources to the sea.) Tj
+/F1 10 Tf 1 0 0 1 72 646 Tm (We study a simple model of that movement over two seasons.) Tj
+/F1 13 Tf 1 0 0 1 72 610 Tm (1 Introduction) Tj
+/F1 10 Tf 1 0 0 1 72 592 Tm (Rivers carry water downhill. A model of a river is useful when it helps) Tj
+/F1 10 Tf 1 0 0 1 72 578 Tm (people to reason about floods, drought and land use. In this paper we) Tj
+/F1 10 Tf 1 0 0 1 72 564 Tm (describe one such model and what it says about a small catchment.) Tj
+/F1 10 Tf 1 0 0 1 72 536 Tm (The model has two stores, one for the channel and one for the soil.) Tj
+/F1 10 Tf 1 0 0 1 72 522 Tm (Water enters the soil when it rains and leaves it to the channel.) Tj
+/F1 13 Tf 1 0 0 1 72 494 Tm (2 Method) Tj
+/F1 10 Tf 1 0 0 1 72 476 Tm (We measured rainfall and flow for two seasons on a catchment of ten) Tj
+/F1 10 Tf 1 0 0 1 72 462 Tm (hectares. The measurements were made every hour and summed by day.) Tj
+/F1 8 Tf 1 0 0 1 330 60 Tm (1) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 699 >>
+stream
+BT
+/F1 13 Tf 1 0 0 1 72 720 Tm (3 Results) Tj
+/F1 10 Tf 1 0 0 1 72 702 Tm (Flow followed rainfall with a lag of about one day in the first) Tj
+/F1 10 Tf 1 0 0 1 72 688 Tm (season and of about two days in the second. The soil store filled) Tj
+/F1 10 Tf 1 0 0 1 72 674 Tm (more slowly than the channel emptied in both seasons.) Tj
+/F1 10 Tf 1 0 0 1 72 646 Tm (A dry period in the second season lowered the flow for a week.) Tj
+/F1 13 Tf 1 0 0 1 72 618 Tm (4 Conclusion) Tj
+/F1 10 Tf 1 0 0 1 72 600 Tm (A model with two stores explains the main features of the flow that) Tj
+/F1 10 Tf 1 0 0 1 72 586 Tm (we measured. More seasons of data would test it further.) Tj
+/F1 8 Tf 1 0 0 1 330 60 Tm (2) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+8 0 obj
+<< /Title (A Small Paper About Rivers) /Author (Ada Example) /Producer (gen.py) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000253 00000 n 
+0000001458 00000 n 
+0000001584 00000 n 
+0000002333 00000 n 
+0000002403 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Info 8 0 R >>
+startxref
+2501
+%%EOF

@@ -68,6 +68,7 @@
     "micromark-extension-gfm-tagfilter": "^2.0.0",
     "openid-client": "^6.5.0",
     "papaparse": "^5.5.3",
+    "pdfjs-dist": "6.5.438",
     "playwright": "^1.65.1",
     "prosemirror-commands": "^1.6.2",
     "prosemirror-example-setup": "^1.2.3",
