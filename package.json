@@ -41,6 +41,8 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@a2ui/lit": "0.16.0",
+    "@a2ui/web_core": "0.16.1",
     "@dokieli/notifications": "^1.0.1",
     "@dokieli/web-access-control": "^1.0.0",
     "@dokieli/web-annotation": "^1.1.0",

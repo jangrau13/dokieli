@@ -38,6 +38,8 @@ import { Icon } from './ui/icons.js';
 import { annotationIgnoreSelector, getAnnotationContainer, getSelectedParentElement } from './editor/utils/annotation.js';
 import { showUserIdentityInput } from './auth.js';
 import { agentChatPosition, closeAgentChatWidget, openAgentChatWidget } from './editor/plugins/agentChat.js';
+import { renderSurfaces, saveFormDefinition, surfaceForm, surfaceMessages } from './a2ui.js';
+import { setPublicRead } from './wac.js';
 
 const documentOptions = () => ({
   ...Config.DOMProcessing,
@@ -142,6 +144,23 @@ function agentMessage(key, { type = 'info', timer = Config.ActionMessage.Timer, 
   const message = { content, type, timer };
   addMessageToLog(message, Config.MessageLog);
   return showActionMessage(document.body, message, clearId ? { clearId } : {});
+}
+
+// The answer to a surface the agent drew: a Create of a Note whose attachment is the event { surface, event, data }
+export function createAgentEventRequest({ event, documentURL, actor, published }) {
+  if (!actor) throw new Error('An agent request needs the WebID of the author making it');
+
+  return {
+    '@context': 'https://www.w3.org/ns/activitystreams',
+    'type': 'Create',
+    'actor': actor,
+    'object': {
+      'type': 'Note',
+      'attachment': [{ 'type': 'Object', 'mediaType': 'application/json', 'content': JSON.stringify(event) }]
+    },
+    'target': documentURL,
+    'published': published
+  };
 }
 
 // The agent reads the stored document, so edits on screen are saved first
@@ -251,6 +270,65 @@ export async function sendAgentRequest({ prompt, context = null, agent = null })
   return { ...result, request };
 }
 
+// Sends the user's answer to a surface back to the agent; a form built from a type is kept first in the user's storage,
+// and its address goes with the answer. The agent's next run starts from the answer.
+export async function sendAgentEvent(event, { messages = null, agent = null } = {}) {
+  const documentURL = Config.DocumentURL;
+
+  agent = agent || await prepareAgent(documentURL);
+  if (!agent) return null;
+
+  const form = messages ? surfaceForm(messages) : null;
+  if (form) {
+    try {
+      event.data = { ...event.data, form: form.link || await saveFormDefinition({
+        form,
+        storage: Config.User.Storage?.[0],
+        put: (...args) => Config.Storage.put(...args),
+        setPublic: setPublicRead
+      }) };
+    }
+    catch (error) {
+      agentMessage('agent.message.form-failed', { type: 'error', timer: null, vars: { error: error?.message || '' } });
+      return null;
+    }
+  }
+
+  if (!await saveUnsavedChanges(documentURL)) return null;
+
+  const progressId = agentMessage('agent.message.sending', { timer: null, extra: ` ${Icon['.fas.fa-circle-notch.fa-spin.fa-fw']}` });
+
+  let inbox;
+  try {
+    inbox = await discoverInbox(agent, { fetch: storageFetch, parser: jsonldNodesFromData });
+  }
+  catch (error) {
+    inbox = null;
+  }
+
+  if (!inbox) {
+    agentMessage('agent.message.no-inbox', { type: 'error', timer: null, vars: { agent }, clearId: progressId });
+    return null;
+  }
+
+  const request = createAgentEventRequest({ event, documentURL, actor: Config.User.IRI, published: getDateTimeISO() });
+
+  try {
+    const result = await postNotification(inbox, request, { fetch: storageFetch, contentType: Config.Agent.ContentType });
+    agentMessage(result.outcome === 'created' ? 'agent.message.sent' : 'agent.message.accepted', {
+      type: 'success',
+      clearId: progressId,
+      extra: ` <span data-i18n="agent.message.updates">${i18n.t('agent.message.updates.textContent')}</span>`
+    });
+    return { ...result, request };
+  }
+  catch (error) {
+    const reason = [error?.status, error?.message].filter(Boolean).join(' ');
+    agentMessage('agent.message.failed', { type: 'error', timer: null, vars: { error: reason }, clearId: progressId });
+    return null;
+  }
+}
+
 const AS_REPLIES = 'https://www.w3.org/ns/activitystreams#replies';
 const ACCEPT_ACTIVITY = 'application/ld+json; profile="https://www.w3.org/ns/activitystreams", application/activity+json;q=0.9, application/ld+json;q=0.8';
 
@@ -321,7 +399,8 @@ export function normalizeConversationItem(note) {
     actor: iriOf(asValue(note, 'actor') ?? asValue(note, 'attributedTo')),
     content: contentOf(note),
     published: asValue(note, 'published') || '',
-    context: asValue(note, 'context') || null
+    context: asValue(note, 'context') || null,
+    attachment: asValue(note, 'attachment') || null
   };
 }
 
@@ -386,16 +465,27 @@ export function conversationItemHTML(item, { agent = null } = {}) {
     : '';
   const about = item.context ? contextHTML(item.context) : '';
 
-  return `<li class="${className}"><p>${who}${when}${about ? ` ${about}` : ''}</p><div dir="auto">${domSanitize(item.content || '', CONVERSATION_SANITIZE)}</div></li>`;
+  // (the agent's surface: A2UI messages in an attachment, drawn by a2ui.js once it is in the page)
+  const messages = surfaceMessages(item.attachment);
+  const surface = messages
+    ? `<div class="do agent-surface" data-a2ui="${htmlEncode(JSON.stringify(messages), { mode: 'attribute' })}" dir="auto"></div>`
+    : '';
+
+  return `<li class="${className}"><p>${who}${when}${about ? ` ${about}` : ''}</p><div dir="auto">${domSanitize(item.content || '', CONVERSATION_SANITIZE)}</div>${surface}</li>`;
 }
 
 function renderConversation(panel, items, agent) {
   const list = panel.querySelector('.agent-conversation');
+  // (the same turns are not drawn again: a surface in them keeps the values the user typed)
+  const shown = JSON.stringify(items);
+  if (list.dataset.turns === shown) return;
+  list.dataset.turns = shown;
   if (!items.length) {
     list.replaceChildren(fragmentFromString(`<li class="agent-conversation-empty" data-i18n="dialog.agent.conversation.empty.li">${i18n.t('dialog.agent.conversation.empty.li.textContent')}</li>`));
     return;
   }
   list.replaceChildren(fragmentFromString(items.map(item => conversationItemHTML(item, { agent })).join('')));
+  renderSurfaces(list, { onEvent: (event, messages) => sendAgentEvent(event, { messages, agent }) });
   list.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
 }
 
@@ -429,7 +519,11 @@ export async function refreshConversation(panel = document.getElementById('agent
 function appendConversationItem(panel, item) {
   const list = panel.querySelector('.agent-conversation');
   list.querySelectorAll('.agent-conversation-empty, .agent-conversation-status').forEach(li => li.remove());
+  // (the turns already drawn, plus this one: the next refresh finds the same turns and draws nothing again)
+  try { list.dataset.turns = JSON.stringify([...(list.dataset.turns ? JSON.parse(list.dataset.turns) : []), item]); }
+  catch { list.dataset.turns = ''; }
   list.appendChild(fragmentFromString(conversationItemHTML(item, { agent: panel.dataset.agent })));
+  renderSurfaces(list, { onEvent: (event, messages) => sendAgentEvent(event, { messages, agent: panel.dataset.agent }) });
   list.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
 }
 
@@ -516,7 +610,8 @@ export async function showAgentChat(view, { pos, context = null, fetch = storage
       actor: result.request.actor,
       content: result.request.object.content,
       published: result.request.published,
-      context
+      context,
+      attachment: null
     });
   });
 
