@@ -39,6 +39,7 @@ import { annotationIgnoreSelector, getAnnotationContainer, getSelectedParentElem
 import { showUserIdentityInput } from './auth.js';
 import { agentChatPosition, closeAgentChatWidget, openAgentChatWidget } from './editor/plugins/agentChat.js';
 import { renderSurfaces, saveFormDefinition, surfaceForm, surfaceMessages } from './a2ui.js';
+import { addHiddenDetails, embeddedSnapshot, planQuads } from './editor/utils/pdfTyping.js';
 import { setPublicRead } from './wac.js';
 
 const documentOptions = () => ({
@@ -294,7 +295,19 @@ export async function sendAgentEvent(event, { messages = null, agent = null } = 
     }
   }
 
-  if (!await saveUnsavedChanges(documentURL)) return null;
+  // A document the agent's server does not keep (e.g. on the author's pod): the answers are written into its embedded
+  // data here, by the plan the surface carries, and stored with the author's own session when it is saved below
+  let restore = null;
+  if (form?.writer === 'browser' && form.plan && form.thing) {
+    restore = embeddedSnapshot();
+    await addHiddenDetails(planQuads(form.plan, event.data, event.data.form), documentURL);
+    event.data = { ...event.data, saved: form.thing };
+  }
+
+  if (!await saveUnsavedChanges(documentURL)) {
+    restore?.();
+    return null;
+  }
 
   const progressId = agentMessage('agent.message.sending', { timer: null, extra: ` ${Icon['.fas.fa-circle-notch.fa-spin.fa-fw']}` });
 

@@ -361,7 +361,8 @@ export function findPdfElements(doc) {
   return found;
 }
 
-function usedIds(doc) {
+// The ids the document's elements have
+export function usedIds(doc) {
   const ids = new Set();
   doc.descendants((node) => {
     const id = node.attrs?.originalAttributes?.id;

@@ -504,7 +504,7 @@ export function isGraphValid(g) {
   return true;
 }
 
-function streamToString(stream) {
+export function streamToString(stream) {
   const chunks = [];
   return new Promise((resolve, reject) => {
     stream.on('data', (chunk) => chunks.push(Buffer.from(chunk)));

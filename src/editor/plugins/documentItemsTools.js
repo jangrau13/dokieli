@@ -17,6 +17,7 @@ limitations under the License.
 
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
+import Config from "../../config.js";
 import { i18n } from "../../i18n.js";
 import { Icon } from "../../ui/icons.js";
 import { fragmentFromString } from "../../utils/html.js";
@@ -24,6 +25,8 @@ import { widgetButton } from "./sectionsNavDecorations.js";
 import { DOCUMENT_ITEMS, addItemURL, documentItemPosition, findDocumentItem, removeItemURL } from "../utils/documentItems.js";
 import { documentItemResultsHTML } from "../../agent-setup.js";
 import { addPdf, findPdfElements, removePdfElement } from "../utils/pdfAssets.js";
+import { findTypedThings } from "../utils/pdfTyping.js";
+import { PdfViewer, openTypedPopover, typeLabel } from "../utils/pdfViewer.js";
 import { addMessageToLog, showActionMessage } from "../../doc.js";
 
 // Author-mode controls for the agent, knowledge graphs and ontologies, as documentTypeTools does for Document Type:
@@ -31,6 +34,8 @@ import { addMessageToLog, showActionMessage } from "../../doc.js";
 // placeholder where it would go, so it can be found. "+ Add …", and /knowledge graph and /ontology, open a search
 // in place: Linked Open Vocabularies, the agent's catalog, or a pasted address. "+ Add PDF" takes a file instead:
 // the PDF element goes into the document where reading happens, and its "−" takes it out again (the file stays).
+// A PDF element shows its pages drawn by pdf.js while the author edits, where text can be typed (pdfViewer.js), and
+// each typed passage in its text carries the label of its type.
 
 export const documentItemsToolsKey = new PluginKey("documentItemsTools");
 
@@ -210,6 +215,51 @@ function pdfRemoveWidget(view, id) {
   });
 }
 
+// The PDF's file, as its element links it
+function pdfHref(node) {
+  let href = null;
+  node.descendants((child) => {
+    if (href) return false;
+    child.marks?.forEach((mark) => {
+      const a = mark.attrs.originalAttributes || {};
+      if (!href && a.href && String(a.rel || "").split(/\s+/).includes("fabio:hasRepresentation")) href = a.href;
+    });
+  });
+  return href;
+}
+
+// One viewer per PDF element, kept while its widget is
+const viewers = new Map();
+
+function viewerWidget(view, id, href) {
+  const viewer = new PdfViewer(view, { id, href });
+  viewers.set(id, viewer);
+  // pdf.js and the file load once the pages are in sight
+  if (typeof IntersectionObserver !== "undefined") {
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) {
+        seen.disconnect();
+        viewer.open();
+      }
+    });
+    seen.observe(viewer.dom);
+  }
+  return viewer.dom;
+}
+
+function typedLabelWidget(view, id, typeIRI) {
+  const label = document.createElement("button");
+  label.className = "do pdf-typed-label";
+  label.type = "button";
+  label.textContent = typeLabel(typeIRI);
+  label.title = i18n.t("pdf.viewer.typed-label.title");
+  label.addEventListener("click", (e) => {
+    e.preventDefault();
+    openTypedPopover(view, id, label.getBoundingClientRect());
+  });
+  return label;
+}
+
 function buildDecorations(doc, open) {
   const decos = [];
 
@@ -245,6 +295,12 @@ function buildDecorations(doc, open) {
 
   findPdfElements(doc).forEach(({ id, pos, node }) => {
     decos.push(Decoration.widget(pos + node.nodeSize - 1, (view) => pdfRemoveWidget(view, id), widgetSpec(`pdf-remove-${id}`, 1)));
+    const href = pdfHref(node);
+    if (href) decos.push(Decoration.widget(pos + 1, (view) => viewerWidget(view, id, href), widgetSpec(`pdf-viewer-${id}-${href}`, -1)));
+  });
+
+  findTypedThings(doc).forEach(({ id, typeIRI, pos, node }) => {
+    decos.push(Decoration.widget(pos + node.nodeSize, (view) => typedLabelWidget(view, id, typeIRI), widgetSpec(`pdf-typed-${id}-${typeIRI}`, 1)));
   });
 
   return DecorationSet.create(doc, decos);
@@ -263,6 +319,16 @@ export const documentItemsToolsPlugin = new Plugin({
   },
   props: {
     decorations(state) { return documentItemsToolsKey.getState(state).decorations; }
-  }
+  },
+  // The highlights on a PDF's page follow the typed passages in its text
+  view: () => ({
+    update(view, previous) {
+      if (view.state.doc.eq(previous.doc)) return;
+      viewers.forEach((viewer, id) => {
+        if (!viewer.dom.isConnected) viewers.delete(id);
+        else viewer.refresh();
+      });
+    }
+  })
 });
 

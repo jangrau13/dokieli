@@ -1,0 +1,93 @@
+@prefix sdm: <https://jangrau13.github.io/sdmonto#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+# SDMOnto, rebuilt from its publication: L. Mussavi and B. Kruit, "Linked Open Simulations: An Ontology-Based Approach
+# for System Dynamics Models on Insight Maker", KNUMS workshop at EKAW-PDWT 2024, CEUR-WS Vol-3967 (CC BY 4.0):
+# the classes of Table 2, the properties of Table 3 with their domains and ranges, and the data properties the
+# published TBox adds (isNonNegative, isOnlyPositive, usesAlgorithm). Changes: its own namespace; hasName is a
+# subproperty of rdfs:label; the cardinalities a model needs to run are stated (exactly one name, rate, initial value,
+# expression, equation text; one start, length and step per model).
+
+<https://jangrau13.github.io/sdmonto> a owl:Ontology ;
+  rdfs:label "SDMOnto (System Dynamics Model Ontology), rebuilt" ;
+  dcterms:source <https://ceur-ws.org/Vol-3967/K-NUMS-2024_paper_3.pdf> ;
+  dcterms:license <https://creativecommons.org/licenses/by/4.0/> .
+
+# ---- classes (Table 2) ----------------------------------------------------------------------------------------------
+sdm:Model a owl:Class ; rdfs:label "Model" ; rdfs:comment "A system dynamics model: its parts and its time settings." ;
+  rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty sdm:hasName ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasTimeStart ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasTimeLength ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasTimeStep ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasTimeUnit ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:usesAlgorithm ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Primitive a owl:Class ; rdfs:label "Primitive" ; rdfs:comment "A part of a model: a stock, flow, variable or converter." ;
+  rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty sdm:hasName ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:primitiveOf ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Symbol a owl:Class ; rdfs:label "Symbol" ; rdfs:comment "What may appear in an equation." .
+sdm:Expression a owl:Class ; rdfs:label "Expression" ; rdfs:comment "An equation." ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty sdm:hasStrExpression ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:DataSource a owl:Class ; rdfs:label "Data source" ; rdfs:comment "Where a converter's data comes from." .
+sdm:Unit a owl:Class ; rdfs:label "Unit" ; rdfs:comment "A unit of measure, such as Years." .
+sdm:Time a owl:Class ; rdfs:label "Time" ; rdfs:comment "The simulation's current time, as an input of a converter." .
+sdm:Stock a owl:Class ; rdfs:subClassOf sdm:Primitive , sdm:Symbol ; rdfs:label "Stock" ;
+  rdfs:comment "Stores an amount that flows change over time: a state variable of the differential equations, such as a population." ;
+  rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty sdm:hasInitialValue ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:isNonNegative ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Flow a owl:Class ; rdfs:subClassOf sdm:Primitive , sdm:Symbol ; rdfs:label "Flow" ;
+  rdfs:comment "Moves an amount per time unit out of one stock (its start) into another (its end); either may be missing: a derivative term, such as deaths in a population." ;
+  rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty sdm:hasFlowrate ; owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasStart ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasEnd ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:isOnlyPositive ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Variable a owl:Class ; rdfs:subClassOf sdm:Primitive , sdm:Symbol ; rdfs:label "Variable" ;
+  rdfs:comment "A parameter, or a value computed from other parts at each time, such as a death rate." ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty sdm:hasExpression ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Converter a owl:Class ; rdfs:subClassOf sdm:Primitive , sdm:Symbol ; rdfs:label "Converter" ;
+  rdfs:comment "Maps an input to an output by a table of points, as a graphical function." ;
+  rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty sdm:hasData ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ; owl:onProperty sdm:hasInputSource ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+sdm:Constant a owl:Class ; rdfs:subClassOf sdm:Symbol ; rdfs:label "Constant" ;
+  rdfs:comment "A mathematical constant an equation may name, such as pi: no part of a model (a parameter of a model is a variable)." .
+sdm:Function a owl:Class ; rdfs:subClassOf sdm:Symbol ; rdfs:label "Function" .
+sdm:BuiltInFunction a owl:Class ; rdfs:subClassOf sdm:Function ; rdfs:label "Built-in function" .
+sdm:CustomFunction a owl:Class ; rdfs:subClassOf sdm:Function ; rdfs:label "Custom function" .
+
+# ---- object properties (Table 3) --------------------------------------------------------------------------------------
+sdm:hasTimeUnit a owl:ObjectProperty ; rdfs:domain sdm:Model ; rdfs:range sdm:Unit ; rdfs:label "time unit" .
+sdm:hasPrimitive a owl:ObjectProperty ; rdfs:domain sdm:Model ; rdfs:range sdm:Primitive ; owl:inverseOf sdm:primitiveOf ; rdfs:label "part" .
+sdm:primitiveOf a owl:ObjectProperty ; rdfs:domain sdm:Primitive ; rdfs:range sdm:Model ; rdfs:label "part of" ; rdfs:comment "The model this is a part of." .
+sdm:hasFlowrate a owl:ObjectProperty ; rdfs:subPropertyOf sdm:hasEquation ; rdfs:domain sdm:Flow ; rdfs:range sdm:Expression ; rdfs:label "rate" ; rdfs:comment "How much flows per time unit." .
+sdm:hasStart a owl:ObjectProperty ; rdfs:domain sdm:Flow ; rdfs:range sdm:Stock ; owl:inverseOf sdm:hasOutflow ; rdfs:label "from" ; rdfs:comment "The stock the flow takes from." .
+sdm:hasEnd a owl:ObjectProperty ; rdfs:domain sdm:Flow ; rdfs:range sdm:Stock ; owl:inverseOf sdm:hasInflow ; rdfs:label "to" ; rdfs:comment "The stock the flow adds to." .
+sdm:hasInflow a owl:ObjectProperty ; rdfs:domain sdm:Stock ; rdfs:range sdm:Flow ; rdfs:label "inflow" .
+sdm:hasOutflow a owl:ObjectProperty ; rdfs:domain sdm:Stock ; rdfs:range sdm:Flow ; rdfs:label "outflow" .
+sdm:hasInitialValue a owl:ObjectProperty ; rdfs:subPropertyOf sdm:hasEquation ; rdfs:domain sdm:Stock ; rdfs:range sdm:Expression ; rdfs:label "initial value" ; rdfs:comment "The amount at the start." .
+sdm:hasExpression a owl:ObjectProperty ; rdfs:subPropertyOf sdm:hasEquation ; rdfs:domain sdm:Variable ; rdfs:range sdm:Expression ; rdfs:label "value" ; rdfs:comment "Its value: a number, or computed from other parts." .
+sdm:hasInputSource a owl:ObjectProperty ; rdfs:domain sdm:Converter ; rdfs:range sdm:Primitive ; rdfs:label "input" .
+sdm:hasDataSource a owl:ObjectProperty ; rdfs:domain sdm:Converter ; rdfs:range sdm:DataSource ; rdfs:label "data source" .
+sdm:hasEquation a owl:ObjectProperty ; rdfs:domain sdm:Primitive ; rdfs:range sdm:Expression ; rdfs:label "equation" .
+sdm:hasUnit a owl:ObjectProperty ; rdfs:range sdm:Unit ; rdfs:label "unit" .
+sdm:hasSymbol a owl:ObjectProperty ; rdfs:domain sdm:Expression ; rdfs:range sdm:Symbol ; rdfs:label "uses" ; rdfs:comment "A part the equation uses." .
+
+# ---- data properties (Table 3 and the published TBox) -------------------------------------------------------------
+sdm:hasName a owl:DatatypeProperty ; rdfs:subPropertyOf rdfs:label ; rdfs:range xsd:string ; rdfs:label "name" .
+sdm:hasID a owl:DatatypeProperty ; rdfs:domain sdm:Primitive ; rdfs:range xsd:int ; rdfs:label "number" .
+sdm:hasStrExpression a owl:DatatypeProperty ; rdfs:domain sdm:Expression ; rdfs:range xsd:string ; rdfs:label "text" .
+sdm:hasData a owl:DatatypeProperty ; rdfs:domain sdm:Converter ; rdfs:range xsd:string ; rdfs:label "points" ; rdfs:comment "The table, as [{x:0,y:0.5},{x:1,y:0.2}]." .
+sdm:hasTimeLength a owl:DatatypeProperty ; rdfs:domain sdm:Model ; rdfs:range xsd:decimal ; rdfs:label "time length" ; rdfs:comment "How long the simulation runs, in time units." .
+sdm:hasTimeStep a owl:DatatypeProperty ; rdfs:domain sdm:Model ; rdfs:range xsd:decimal ; rdfs:label "time step" .
+sdm:hasTimeStart a owl:DatatypeProperty ; rdfs:domain sdm:Model ; rdfs:range xsd:decimal ; rdfs:label "start time" .
+sdm:hasSourceURL a owl:DatatypeProperty ; rdfs:domain sdm:DataSource ; rdfs:range xsd:string ; rdfs:label "url" .
+sdm:isNonNegative a owl:DatatypeProperty ; rdfs:domain sdm:Stock ; rdfs:range xsd:boolean ; rdfs:label "never below zero" .
+sdm:isOnlyPositive a owl:DatatypeProperty ; rdfs:domain sdm:Flow ; rdfs:range xsd:boolean ; rdfs:label "one direction only" .
+sdm:usesAlgorithm a owl:DatatypeProperty ; rdfs:domain sdm:Model ; rdfs:range xsd:string ; rdfs:label "algorithm" ; rdfs:comment "Euler or RK4." .

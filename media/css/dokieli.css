@@ -958,6 +958,142 @@ padding:0;
 margin:0.25em 0;
 }
 
+/* A PDF's pages in the editor (pdfViewer.js): they stand in for the embedded file */
+figure.pdf:has(> .pdf-viewer:not(.pdf-viewer-failed)) > iframe {
+display:none;
+}
+.pdf-viewer-bar {
+display:flex;
+flex-wrap:wrap;
+align-items:center;
+gap:0.4em;
+margin:0.25em 0;
+}
+.pdf-viewer-hint,
+.pdf-viewer-status {
+color:var(--do-color-fg-secondary);
+font-size:0.9em;
+}
+.pdf-viewer-page {
+position:relative;
+max-width:100%;
+overflow:auto;
+border:1px solid var(--do-color-border, #ccc);
+--scale-round-x:1px;
+--scale-round-y:1px;
+}
+.pdf-viewer-page canvas {
+display:block;
+}
+/* pdf.js's text layer (after pdfjs-dist/web/pdf_viewer.css): transparent text over the canvas, selectable */
+.pdf-viewer .textLayer {
+position:absolute;
+inset:0;
+overflow:clip;
+line-height:1;
+text-align:initial;
+-webkit-text-size-adjust:none;
+text-size-adjust:none;
+forced-color-adjust:none;
+transform-origin:0 0;
+z-index:1;
+--min-font-size:1;
+--text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size));
+--min-font-size-inv:calc(1 / var(--min-font-size));
+}
+.pdf-viewer .textLayer :is(span, br) {
+color:transparent;
+position:absolute;
+white-space:pre;
+cursor:text;
+transform-origin:0% 0%;
+user-select:text;
+}
+.pdf-viewer .textLayer > :not(.markedContent),
+.pdf-viewer .textLayer .markedContent span:not(.markedContent) {
+--font-height:0;
+font-size:calc(var(--text-scale-factor) * var(--font-height));
+--scale-x:1;
+--rotate:0deg;
+transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-viewer .textLayer .markedContent {
+display:contents;
+}
+.pdf-viewer .textLayer ::selection {
+background:color-mix(in srgb, AccentColor, transparent 50%);
+color:transparent;
+}
+.pdf-viewer .textLayer .endOfContent {
+display:block;
+position:absolute;
+inset:100% 0 0;
+z-index:0;
+cursor:default;
+user-select:none;
+}
+.pdf-viewer-overlays {
+position:absolute;
+inset:0;
+pointer-events:none;
+z-index:2;
+}
+.pdf-typed-overlay {
+position:absolute;
+pointer-events:auto;
+cursor:pointer;
+background:rgb(255 200 0 / 0.35);
+border-bottom:2px solid rgb(200 140 0);
+}
+
+/* A typed passage of a PDF's text, and the label of its type */
+.pdf-typed {
+background:rgb(255 200 0 / 0.3);
+border-bottom:2px solid rgb(200 140 0);
+}
+.pdf-typed-label {
+margin-left:0.2em;
+padding:0 0.3em;
+font-size:0.8em;
+border:1px solid rgb(200 140 0);
+border-radius:0.3em;
+background:none;
+cursor:pointer;
+}
+.pdf-typing-popover {
+position:absolute;
+z-index:100000;
+max-width:320px;
+padding:0.5em;
+background:var(--do-color-bg, #fff);
+border:1px solid var(--do-color-border, #ccc);
+border-radius:0.3em;
+box-shadow:0 2px 8px rgb(0 0 0 / 0.2);
+}
+.pdf-typing-popover input {
+width:100%;
+box-sizing:border-box;
+}
+.pdf-typing-classes {
+list-style:none;
+margin:0.4em 0 0;
+padding:0;
+max-height:16em;
+overflow:auto;
+}
+.pdf-typing-class {
+width:100%;
+text-align:start;
+}
+.pdf-typing-class-ontology,
+.pdf-typing-type {
+color:var(--do-color-fg-secondary);
+font-size:0.85em;
+}
+.pdf-typing-popover button + button {
+margin-left:0.3em;
+}
+
 .agent-chat {
 position:relative;
 margin:1em 0;
