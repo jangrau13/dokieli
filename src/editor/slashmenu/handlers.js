@@ -21,14 +21,16 @@ import { getFormValues } from "../../utils/html.js";
 import { schema } from "../schema/base.js";
 import { TextSelection } from "prosemirror-state";
 import Config from "../../config.js";
+import { i18n } from "../../i18n.js";
 import { isUploadableTarget, uploadImageFile } from "../utils/imageAssets.js";
+import { addPdf } from "../utils/pdfAssets.js";
 import { insertTable } from "../commands/table.js";
 import { getLookupService } from "../../services.js";
 import { csvStringToJson } from "../../csv.js";
 import { fromCSVWTableSchema, getPrefixesUsed, ensureDocumentPrefixes } from "../../table.js";
 import { defaultThreatCaption } from "../../threatModel.js";
 import { questionHTML, questionFromFormValues, insertQuestion, setQuestionnaireInbox } from "../../ui/templates/questionnaire.js";
-import { addItemURL, getItemURLs, removeItemURL } from "../utils/documentItems.js";
+import { addItemURL, getItemURLs, removeItemURL, removeSlashCommand } from "../utils/documentItems.js";
 import { slashCommandRange } from "../plugins/slashCommand.js";
 
 export function formHandlerLanguage(e) {
@@ -289,6 +291,54 @@ export async function formHandlerTable(e) {
   ensureDocumentPrefixes([...getPrefixesUsed(tableSchema, columnSchemas), ...(service?.prefixes || [])]);
 
   this.hideMenu();
+}
+
+// Where the PDF element goes: after the line the "/" was on, else after the block the caret is in
+function insertionPosition(view, openedWithSlash) {
+  const { state } = view;
+  if (openedWithSlash) {
+    const tr = state.tr;
+    const removed = removeSlashCommand(tr, slashCommandRange(state));
+    if (tr.docChanged) view.dispatch(tr);
+    if (removed) {
+      if (removed.lineRemoved) return removed.pos;
+      const $pos = view.state.doc.resolve(removed.pos);
+      return $pos.parent.isTextblock ? $pos.after() : $pos.pos;
+    }
+  }
+
+  const { selection } = state;
+  const $from = selection.$from;
+  return $from.parent.isTextblock ? $from.after() : $from.pos;
+}
+
+// /pdf and "+ Add PDF": the file is read by pdf.js, stored beside the document, and the element inserted in it
+export async function formHandlerPdf(e) {
+  e.preventDefault();
+  e.stopPropagation();
+
+  const form = e.target;
+  const file = form.querySelector('[name="pdf-file"]')?.files?.[0];
+  if (!file) return;
+
+  const title = getFormValues(form)['pdf-title'] || '';
+  const submit = form.querySelector('.editor-form-submit');
+  const status = form.querySelector('.pdf-form-status');
+  if (submit) submit.disabled = true;
+  if (status) status.textContent = i18n.t('editor.toolbar.pdf.form.reading.textContent');
+
+  const pos = insertionPosition(this.editorView, this.openedWithSlash);
+
+  try {
+    await addPdf(this.editorView, file, { title, pos });
+    this.hideMenu();
+  }
+  catch (error) {
+    if (submit) submit.disabled = false;
+    if (status) status.textContent = error?.notPdf
+      ? i18n.t('editor.toolbar.pdf.form.not-pdf.textContent')
+      : i18n.t('editor.toolbar.pdf.form.failed.textContent', { error: error?.message || '' });
+  }
 }
 
 export async function formHandlerImg(e) {

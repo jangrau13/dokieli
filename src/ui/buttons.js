@@ -312,6 +312,9 @@ export const buttonIcons = {
   'data-source': {
     icon: Icon['.fas.fa-database']
   },
+  pdf: {
+    icon: Icon['.fas.fa-file']
+  },
   ontology: {
     icon: Icon['.fas.fa-circle-nodes']
   },
