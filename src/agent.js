@@ -38,9 +38,9 @@ import { Icon } from './ui/icons.js';
 import { annotationIgnoreSelector, getAnnotationContainer, getSelectedParentElement } from './editor/utils/annotation.js';
 import { showUserIdentityInput } from './auth.js';
 import { agentChatPosition, closeAgentChatWidget, openAgentChatWidget } from './editor/plugins/agentChat.js';
-import { renderSurfaces, saveFormDefinition, surfaceForm, surfaceMessages } from './a2ui.js';
+import { CONVERSATION_SANITIZE, formAttachments, formLinks, readFormShapes, renderSurfaces, saveFormDefinition, surfaceForm, surfaceMessages } from './a2ui.js';
 import { addHiddenDetails, embeddedSnapshot, planQuads } from './editor/utils/pdfTyping.js';
-import { setPublicRead } from './wac.js';
+import { setContainerACL, setPublicRead } from './wac.js';
 
 const documentOptions = () => ({
   ...Config.DOMProcessing,
@@ -120,8 +120,9 @@ export function getEditorSelectionContext(view, documentURL = Config.DocumentURL
   return { type: 'SpecificResource', source: documentURL, selector: [{ type, value, conformsTo }] };
 }
 
-// The request as ActivityStreams JSON-LD, posted as it is; the actor is the signed-in author
-export function createAgentRequest({ prompt, documentURL, actor, context, published }) {
+// The request as ActivityStreams JSON-LD, posted as it is; the actor is the signed-in author. `forms`: the forms the
+// document links, as the author's session read them ([{ url, content }]), attached so the agent can reuse them
+export function createAgentRequest({ prompt, documentURL, actor, context, published, forms = [] }) {
   if (!actor) throw new Error('An agent request needs the WebID of the author making it');
 
   const request = {
@@ -131,6 +132,7 @@ export function createAgentRequest({ prompt, documentURL, actor, context, publis
   };
 
   request['object'] = { 'type': 'Note', 'content': promptToHTML(prompt) };
+  if (forms.length) request['object']['attachment'] = formAttachments(forms);
   request['target'] = documentURL;
 
   if (context) request['context'] = context;
@@ -147,8 +149,9 @@ function agentMessage(key, { type = 'info', timer = Config.ActionMessage.Timer, 
   return showActionMessage(document.body, message, clearId ? { clearId } : {});
 }
 
-// The answer to a surface the agent drew: a Create of a Note whose attachment is the event { surface, event, data }
-export function createAgentEventRequest({ event, documentURL, actor, published }) {
+// The answer to a surface the agent drew: a Create of a Note whose attachment is the event { surface, event, data },
+// then the forms the document links (as createAgentRequest)
+export function createAgentEventRequest({ event, documentURL, actor, published, forms = [] }) {
   if (!actor) throw new Error('An agent request needs the WebID of the author making it');
 
   return {
@@ -157,7 +160,7 @@ export function createAgentEventRequest({ event, documentURL, actor, published }
     'actor': actor,
     'object': {
       'type': 'Note',
-      'attachment': [{ 'type': 'Object', 'mediaType': 'application/json', 'content': JSON.stringify(event) }]
+      'attachment': [{ 'type': 'Object', 'mediaType': 'application/json', 'content': JSON.stringify(event) }, ...formAttachments(forms)]
     },
     'target': documentURL,
     'published': published
@@ -247,7 +250,8 @@ export async function sendAgentRequest({ prompt, context = null, agent = null })
     documentURL,
     actor: Config.User.IRI,
     context,
-    published: getDateTimeISO()
+    published: getDateTimeISO(),
+    forms: await linkedFormShapes()
   });
 
   let result;
@@ -271,8 +275,16 @@ export async function sendAgentRequest({ prompt, context = null, agent = null })
   return { ...result, request };
 }
 
+// The forms the document links, read with the author's own session; those that cannot be read are left out
+async function linkedFormShapes(extra = []) {
+  const shapes = await readFormShapes(formLinks(document), { fetch: storageFetch }).catch(() => []);
+  for (const shape of extra) if (!shapes.some(s => s.url === shape.url)) shapes.push(shape);
+  return shapes;
+}
+
 // Sends the user's answer to a surface back to the agent; a form built from a type is kept first in the user's storage,
-// and its address goes with the answer. The agent's next run starts from the answer.
+// private to them, and its address goes with the answer, its shape with the forms the document links. The agent's next
+// run starts from the answer.
 export async function sendAgentEvent(event, { messages = null, agent = null } = {}) {
   const documentURL = Config.DocumentURL;
 
@@ -280,14 +292,18 @@ export async function sendAgentEvent(event, { messages = null, agent = null } = 
   if (!agent) return null;
 
   const form = messages ? surfaceForm(messages) : null;
+  const kept = [];
   if (form) {
     try {
-      event.data = { ...event.data, form: form.link || await saveFormDefinition({
+      const link = form.link || await saveFormDefinition({
         form,
         storage: Config.User.Storage?.[0],
         put: (...args) => Config.Storage.put(...args),
-        setPublic: setPublicRead
-      }) };
+        privateContainer: (url) => setContainerACL(url, Config.User.IRI, false),
+        privateResource: (url) => setPublicRead(url, false)
+      });
+      event.data = { ...event.data, form: link };
+      if (!form.link) kept.push({ url: link.split('#')[0], content: form.shape });
     }
     catch (error) {
       agentMessage('agent.message.form-failed', { type: 'error', timer: null, vars: { error: error?.message || '' } });
@@ -324,7 +340,7 @@ export async function sendAgentEvent(event, { messages = null, agent = null } = 
     return null;
   }
 
-  const request = createAgentEventRequest({ event, documentURL, actor: Config.User.IRI, published: getDateTimeISO() });
+  const request = createAgentEventRequest({ event, documentURL, actor: Config.User.IRI, published: getDateTimeISO(), forms: await linkedFormShapes(kept) });
 
   try {
     const result = await postNotification(inbox, request, { fetch: storageFetch, contentType: Config.Agent.ContentType });
@@ -453,9 +469,6 @@ function contextHTML(context) {
   return '';
 }
 
-// A conversation turn is text to read: dokieli's usual allowance for scripts and frames does not apply
-const CONVERSATION_SANITIZE = { ADD_TAGS: [], FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'style'] };
-
 // Who, when, what; the content is the agent's or the author's HTML, so it is sanitised
 export function conversationItemHTML(item, { agent = null } = {}) {
   let who, className;
@@ -498,7 +511,9 @@ function renderConversation(panel, items, agent) {
     return;
   }
   list.replaceChildren(fragmentFromString(items.map(item => conversationItemHTML(item, { agent })).join('')));
-  renderSurfaces(list, { onEvent: (event, messages) => sendAgentEvent(event, { messages, agent }) });
+  // (the renderer is loaded when a surface first arrives)
+  renderSurfaces(list, { onEvent: (event, messages) => sendAgentEvent(event, { messages, agent }) })
+    .catch(error => console.warn('dokieli: could not draw the agent\'s surfaces', error));
   list.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
 }
 

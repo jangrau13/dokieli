@@ -16,7 +16,10 @@ limitations under the License.
 */
 
 // The agent's surfaces in the chat: the messages of an attachment, the form a surface asks, an event from a click, the
-// form kept in the user's own storage, and the request that carries an answer back.
+// renderer loaded only when a surface arrives, markdown in a Text, the form kept private in the user's own storage, the
+// forms the document links read with the user's session, and the requests that carry them and an answer back.
+
+import { readFileSync } from 'node:fs';
 
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
@@ -103,7 +106,7 @@ describe('the agent\'s surfaces', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const events = [];
-    a2ui.mountSurface(host, MESSAGES, { onEvent: (event) => events.push(event) });
+    await a2ui.mountSurface(host, MESSAGES, { onEvent: (event) => events.push(event) });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(host.querySelector('a2ui-surface')).not.toBeNull();
@@ -129,10 +132,60 @@ describe('the agent\'s surfaces', () => {
     list.innerHTML = agent.conversationItemHTML(SURFACE_NOTE, { agent: 'https://agent.example/' });
     document.body.appendChild(list);
     const seen = [];
-    a2ui.renderSurfaces(list, { onEvent: (event, messages) => seen.push([event, messages]) });
+    expect(await a2ui.renderSurfaces(list, { onEvent: (event, messages) => seen.push([event, messages]) })).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(list.querySelector('a2ui-surface')).not.toBeNull();
-    expect(a2ui.renderSurfaces(list, { onEvent: (event, messages) => seen.push([event, messages]) })).toHaveLength(0);
+    expect(await a2ui.renderSurfaces(list, { onEvent: (event, messages) => seen.push([event, messages]) })).toHaveLength(0);
+    // (a click hands the event and the surface's messages on: a form the agent built is kept from them)
+    list.querySelector('button').click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen).toEqual([[{ surface: SID, event: 'submit', data: { f1: '' } }, MESSAGES]]);
+  });
+
+  it('loads the renderer only when a surface arrives, in a chunk of its own', async () => {
+    const source = readFileSync('src/a2ui.js', 'utf8');
+    expect(source).not.toMatch(/^import .*@a2ui/m);
+    expect(source).toMatch(/import\(\/\* webpackChunkName: "a2ui" \*\/ '\.\/a2ui-render\.js'\)/);
+    const agentSource = readFileSync('src/agent.js', 'utf8');
+    expect(agentSource).not.toMatch(/^import .*(@a2ui|a2ui-render)/m);
+    // (a list with no surface does not load it)
+    const list = document.createElement('ul');
+    list.innerHTML = agent.conversationItemHTML({ actor: 'https://agent.example/', content: '<p>Done.</p>' }, { agent: 'https://agent.example/' });
+    expect(await a2ui.renderSurfaces(list)).toEqual([]);
+  });
+
+  it('shows a Text\'s markdown, sanitised as a conversation turn', async () => {
+    const { markdownHTML } = await import('../../src/a2ui-render.js');
+    const html = await markdownHTML('Some **strong** words and a [link](https://example.org/).\n\n- one\n- two\n\n<script>alert(1)</script><iframe src="https://example.org/"></iframe>');
+    expect(html).toContain('<strong>strong</strong>');
+    expect(html).toContain('<a href="https://example.org/">link</a>');
+    expect(html).toMatch(/<li>one<\/li>/);
+    expect(html).not.toMatch(/<script|<iframe|alert\(1\)<\/script>/);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const messages = [
+      MESSAGES[0],
+      { version: '1.0', updateComponents: { surfaceId: SID, components: [{ id: 'root', component: 'Text', text: 'A **bold** step' }] } }
+    ];
+    await a2ui.mountSurface(host, messages);
+    let strong = null;
+    for (let i = 0; i < 50 && !strong; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      strong = host.querySelector('strong');
+    }
+    expect(strong?.textContent).toBe('bold');
+  });
+
+  it('carries the forms the document links with a request and an answer', () => {
+    const forms = [{ url: 'https://storage.example/alice/forms/stock.ttl', content: '<#form> a <http://www.w3.org/ns/shacl#NodeShape> .\n' }];
+    const attachment = { type: 'Object', mediaType: 'text/turtle', url: forms[0].url, content: forms[0].content };
+    const request = agent.createAgentRequest({ prompt: 'Make a stock.', documentURL: 'https://example.org/article', actor: 'https://user.example/#me', published: 't', forms });
+    expect(request.object.attachment).toEqual([attachment]);
+    expect(agent.createAgentRequest({ prompt: 'Hi', documentURL: 'https://example.org/article', actor: 'https://user.example/#me', published: 't' }).object.attachment).toBeUndefined();
+    const event = { surface: SID, event: 'press', data: { button: 'Go' } };
+    const answer = agent.createAgentEventRequest({ event, documentURL: 'https://example.org/article', actor: 'https://user.example/#me', published: 't', forms });
+    expect(answer.object.attachment).toEqual([{ type: 'Object', mediaType: 'application/json', content: JSON.stringify(event) }, attachment]);
   });
 
   it('carries an answer back as a Create with the event as its attachment', () => {
@@ -149,10 +202,11 @@ describe('a form kept in the user\'s storage', () => {
   const form = { type: 'https://example.org/onto#Stock', label: 'Stock', shape: '<#form> a <http://www.w3.org/ns/shacl#NodeShape> .\n', name: 'stock.ttl' };
   const storage = 'https://storage.example/alice/';
 
-  it('writes the shape into <storage>forms/, public, and answers its address', async () => {
+  it('writes the shape into <storage>forms/, private to the user, and answers its address', async () => {
     const put = vi.fn().mockResolvedValue({ status: 201 });
-    const setPublic = vi.fn().mockResolvedValue();
-    const link = await a2ui.saveFormDefinition({ form, storage, put, setPublic });
+    const privateContainer = vi.fn().mockResolvedValue();
+    const privateResource = vi.fn().mockResolvedValue();
+    const link = await a2ui.saveFormDefinition({ form, storage, put, privateContainer, privateResource });
 
     expect(link).toBe('https://storage.example/alice/forms/stock.ttl#form');
     expect(put).toHaveBeenCalledTimes(2);
@@ -162,16 +216,25 @@ describe('a form kept in the user\'s storage', () => {
     expect(put.mock.calls[1][0]).toBe('https://storage.example/alice/forms/stock.ttl');
     expect(put.mock.calls[1][1]).toBe(form.shape);
     expect(put.mock.calls[1][2]).toBe('text/turtle');
-    expect(setPublic.mock.calls).toEqual([['https://storage.example/alice/forms/', true], ['https://storage.example/alice/forms/stock.ttl', true]]);
+    expect(privateContainer.mock.calls).toEqual([['https://storage.example/alice/forms/']]);
+    expect(privateResource.mock.calls).toEqual([['https://storage.example/alice/forms/stock.ttl']]);
   });
 
-  it('keeps a form that is there already', async () => {
+  it('keeps a form that is there already, and makes it private (a form kept when forms were public)', async () => {
     const put = vi.fn()
-      .mockResolvedValueOnce({ status: 201 })
+      .mockRejectedValueOnce(Object.assign(new Error('exists'), { status: 412 }))
       .mockRejectedValueOnce(Object.assign(new Error('exists'), { status: 412 }));
-    const setPublic = vi.fn().mockResolvedValue();
-    expect(await a2ui.saveFormDefinition({ form, storage, put, setPublic })).toBe('https://storage.example/alice/forms/stock.ttl#form');
-    expect(setPublic).toHaveBeenCalledTimes(1);
+    const privateContainer = vi.fn().mockResolvedValue();
+    const privateResource = vi.fn().mockResolvedValue();
+    expect(await a2ui.saveFormDefinition({ form, storage, put, privateContainer, privateResource })).toBe('https://storage.example/alice/forms/stock.ttl#form');
+    expect(privateContainer).not.toHaveBeenCalled();
+    expect(privateResource.mock.calls).toEqual([['https://storage.example/alice/forms/stock.ttl']]);
+  });
+
+  it('does not hide a form it could not make private', async () => {
+    const put = vi.fn().mockResolvedValue({ status: 201 });
+    const privateResource = vi.fn().mockRejectedValue(Object.assign(new Error('no control'), { status: 403 }));
+    await expect(a2ui.saveFormDefinition({ form, storage, put, privateContainer: vi.fn(), privateResource })).rejects.toThrow(/no control/);
   });
 
   it('writes the form with the user\'s own requests: a PUT of the container, then of the shape', async () => {
@@ -179,7 +242,7 @@ describe('a form kept in the user\'s storage', () => {
     const requests = [];
     const fetchMock = vi.fn(async (url, init) => { requests.push({ url, ...init }); return { ok: true, status: 201 }; });
     const put = (url, data, type, links, options = {}) => fetchMock(url, { method: 'PUT', body: data, headers: { 'Content-Type': type, ...options.headers } });
-    const link = await a2ui.saveFormDefinition({ form, storage, put, setPublic: vi.fn() });
+    const link = await a2ui.saveFormDefinition({ form, storage, put, privateContainer: vi.fn(), privateResource: vi.fn() });
     expect(link).toBe('https://storage.example/alice/forms/stock.ttl#form');
     expect(requests.map(r => r.url)).toEqual(['https://storage.example/alice/forms/', 'https://storage.example/alice/forms/stock.ttl']);
     expect(requests[1].body).toBe(form.shape);
@@ -188,10 +251,36 @@ describe('a form kept in the user\'s storage', () => {
   });
 
   it('refuses without the user\'s storage, and does not hide a write that failed', async () => {
-    await expect(a2ui.saveFormDefinition({ form, storage: null, put: vi.fn(), setPublic: vi.fn() })).rejects.toThrow(/no storage/);
+    await expect(a2ui.saveFormDefinition({ form, storage: null, put: vi.fn() })).rejects.toThrow(/no storage/);
     const put = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error('exists'), { status: 412 }))
       .mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }));
-    await expect(a2ui.saveFormDefinition({ form, storage, put, setPublic: vi.fn() })).rejects.toThrow(/denied/);
+    await expect(a2ui.saveFormDefinition({ form, storage, put, privateContainer: vi.fn(), privateResource: vi.fn() })).rejects.toThrow(/denied/);
+  });
+});
+
+describe('the forms a document links', () => {
+  it('finds the form documents of the Forms item, each once and without its fragment', () => {
+    const root = document.createElement('div');
+    root.innerHTML = `<dl id="document-forms"><dt>Forms</dt>
+      <dd><a href="https://storage.example/alice/forms/stock.ttl" rel="sh:shapesGraph">stock</a></dd>
+      <dd><a href="https://storage.example/alice/forms/stock.ttl#form" rel="sh:shapesGraph">stock again</a></dd>
+      <dd><a href="https://storage.example/alice/forms/flow.ttl" rel="http://www.w3.org/ns/shacl#shapesGraph">flow</a></dd>
+      <dd><a href="https://example.org/other" rel="dcterms:source">not a form</a></dd></dl>
+      <p><a href="https://storage.example/alice/forms/elsewhere.ttl" rel="sh:shapesGraph">not in the item</a></p>`;
+    expect(a2ui.formLinks(root)).toEqual(['https://storage.example/alice/forms/stock.ttl', 'https://storage.example/alice/forms/flow.ttl']);
+  });
+
+  it('reads them with the user\'s session, leaving out those it cannot read', async () => {
+    const turtle = '<#form> a <http://www.w3.org/ns/shacl#NodeShape> .\n';
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith('stock.ttl')) return new Response(turtle, { status: 200, headers: { 'Content-Type': 'text/turtle; charset=utf-8' } });
+      if (url.endsWith('page.html')) return new Response('<p>no</p>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      if (url.endsWith('gone.ttl')) throw new Error('network');
+      return new Response('', { status: 403 });
+    });
+    const links = ['https://storage.example/alice/forms/stock.ttl', 'https://storage.example/bob/forms/flow.ttl', 'https://storage.example/page.html', 'https://storage.example/gone.ttl'];
+    expect(await a2ui.readFormShapes(links, { fetch })).toEqual([{ url: links[0], content: turtle }]);
+    expect(fetch.mock.calls[0][1]).toEqual({ method: 'GET', headers: { 'Accept': 'text/turtle' } });
   });
 });
