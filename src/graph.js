@@ -1849,6 +1849,11 @@ export function getGraphOntologies(s) {
   return sanitizeIRIs(s.out(ns.dcterms.conformsTo).values);
 }
 
+// Semantic MCP registries the document's agent works with (dcterms:requires)
+export function getGraphExtensions(s) {
+  return sanitizeIRIs(s.out(ns.dcterms.requires).values);
+}
+
 export function getGraphLabel(s) {
   var d = s.out(ns.schema.name).values[0] || s.out(ns.dcterms.title).values[0] || s.out(ns.dcelements.title).values[0] || getAgentName(s) || s.out(ns.as.summary).values[0] || undefined;
   return d === undefined ? undefined : domSanitize(d)

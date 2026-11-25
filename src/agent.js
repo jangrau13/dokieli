@@ -25,7 +25,7 @@ import { getTextQuoteSelector, getFragmentSelector } from '@dokieli/web-annotati
 import Config from './config.js';
 import { i18n } from './i18n.js';
 import { addMessageToLog, getDocument, getResourceInfo, showActionMessage, updateMutableResource } from './doc.js';
-import { getGraphFromData, getGraphAgent, getGraphSources, getGraphOntologies, jsonldNodesFromData } from './graph.js';
+import { getGraphFromData, getGraphAgent, getGraphSources, getGraphOntologies, getGraphExtensions, jsonldNodesFromData } from './graph.js';
 import { requestOriginConsent } from './consent.js';
 import { storageFetch } from './storage/backend.js';
 import { syncLocalRemoteResource, markLocalSnapshotPublished } from './sync.js';
@@ -49,7 +49,7 @@ const documentOptions = () => ({
   normalize: true
 });
 
-// The agent, data sources and ontologies, read from the document's own RDFa
+// The agent, data sources, ontologies and extensions, read from the document's own RDFa
 export async function getDocumentAgentSetup(documentURL = Config.DocumentURL) {
   const data = getDocument(null, documentOptions());
   const g = await getGraphFromData(data, { subjectURI: documentURL, contentType: 'text/html' });
@@ -58,7 +58,8 @@ export async function getDocumentAgentSetup(documentURL = Config.DocumentURL) {
   return {
     agent: getGraphAgent(s),
     sources: getGraphSources(s),
-    ontologies: getGraphOntologies(s)
+    ontologies: getGraphOntologies(s),
+    extensions: getGraphExtensions(s)
   };
 }
 

@@ -29,17 +29,17 @@ import { findTypedThings } from "../utils/pdfTyping.js";
 import { PdfViewer, openTypedPopover, typeLabel } from "../utils/pdfViewer.js";
 import { addMessageToLog, showActionMessage } from "../../doc.js";
 
-// Author-mode controls for the agent, knowledge graphs and ontologies, as documentTypeTools does for Document Type:
+// Author-mode controls for the agent, knowledge graphs, ontologies and extensions, as documentTypeTools does for Document Type:
 // a "−" per entry and a "+ Add …" at the end of each block. A block without entries shows as an empty, unsaved
 // placeholder where it would go, so it can be found. "+ Add …", and /knowledge graph and /ontology, open a search
-// in place: Linked Open Vocabularies, the agent's catalog, or a pasted address. "+ Add PDF" takes a file instead:
+// in place: Linked Open Vocabularies, the agent's catalog, or a pasted address. An extension takes a pasted address only. "+ Add PDF" takes a file instead:
 // the PDF element goes into the document where reading happens, and its "−" takes it out again (the file stays).
 // A PDF element shows its pages drawn by pdf.js while the author edits, where text can be typed (pdfViewer.js), and
 // each typed passage in its text carries the label of its type.
 
 export const documentItemsToolsKey = new PluginKey("documentItemsTools");
 
-const KINDS = ["agent", "sources", "ontologies"];
+const KINDS = ["agent", "sources", "ontologies", "extensions"];
 
 function isAddress(value) {
   return /^https?:\/\/\S+$/i.test(value);
@@ -59,10 +59,12 @@ function add(view, kind, url) {
 }
 
 function searchWidget(view, kind) {
-  const searchable = kind !== "agent";
+  const searchable = kind !== "agent" && kind !== "extensions";
+  // The button label: Search for a catalog, Set for the agent, Add for a list of addresses
+  const action = searchable ? "search" : kind === "extensions" ? "add" : "set";
   const dom = fragmentFromString(`<span class="do document-item-search">
       <input aria-label="${i18n.t(`editor.document-items.${kind}.search.input.aria-label`)}" dir="auto" placeholder="${i18n.t(`editor.document-items.${kind}.search.input.placeholder`)}" type="${searchable ? "search" : "url"}" value="" />
-      <button class="document-item-search-submit" data-i18n="editor.document-items.${searchable ? "search" : "set"}.button" type="button">${i18n.t(`editor.document-items.${searchable ? "search" : "set"}.button.textContent`)}</button>
+      <button class="document-item-search-submit" data-i18n="editor.document-items.${action}.button" type="button">${i18n.t(`editor.document-items.${action}.button.textContent`)}</button>
       <button class="document-item-search-cancel" data-i18n="editor.toolbar.form.cancel.button" type="button">${i18n.t("editor.toolbar.form.cancel.button.textContent")}</button>
       <ul aria-live="polite" class="document-item-results"></ul>
     </span>`).firstElementChild;

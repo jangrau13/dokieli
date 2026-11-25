@@ -15,9 +15,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Agent setup: the document's agent, the knowledge graphs it draws on (dl#document-sources) and the ontologies its
-// data conforms to (dl#document-ontologies), each added and removed in the editor. Ontologies are found on Linked
-// Open Vocabularies, knowledge graphs in the agent's catalog.
+// Agent setup: the document's agent, the knowledge graphs it draws on (dl#document-sources), the ontologies its
+// data conforms to (dl#document-ontologies) and the Semantic MCP registries it works with (dl#document-extensions),
+// each added and removed in the editor. Ontologies are found on Linked Open Vocabularies, knowledge graphs in the
+// agent's catalog; extensions are added by their address.
 
 import Config from './config.js';
 import { i18n } from './i18n.js';
@@ -210,6 +211,7 @@ export function agentSetupPanelHTML() {
       ${sectionHTML('agent')}
       ${sectionHTML('sources', { search: searchHTML('sources') })}
       ${sectionHTML('ontologies', { search: searchHTML('ontologies') })}
+      ${sectionHTML('extensions')}
     </aside>`;
 }
 

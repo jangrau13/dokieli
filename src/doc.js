@@ -23,7 +23,7 @@ import Config from './config.js'
 import { getDateTimeISO, generateAttributeId, uniqueArray, getRandomIndex, getHash, isValidISBN, getDateTimeISOFromMDY, debounce, sortToLower } from './util.js'
 import { parseWacAllow } from '@dokieli/web-access-control';
 import { getAbsoluteIRI, getBaseURL, stripFragmentFromString, getFragmentFromString, getURLLastPath, getPrefixedNameFromIRI, generateDataURI, getProxyableIRI, getFragmentOrLastPath, currentLocation, getParentURLPath } from './uri.js'
-import { getResourceGraph, sortGraphTriples, getGraphContributors, getGraphAuthors, getGraphEditors, getGraphPerformers, getGraphPublishers, getGraphLabel, getGraphEmail, getGraphTitle, getGraphConceptLabel, getGraphPublished, getGraphUpdated, getGraphDescription, getGraphLicense, getGraphRights, getGraphFromData, getGraphAudience, getGraphTypes, getGraphLanguage, getGraphInbox, getUserLabelOrIRI, getGraphImage, getGraphDate, processResources, getAgentName, getGraphCreators, getGraphAgent, getGraphSources, getGraphOntologies } from './graph.js';
+import { getResourceGraph, sortGraphTriples, getGraphContributors, getGraphAuthors, getGraphEditors, getGraphPerformers, getGraphPublishers, getGraphLabel, getGraphEmail, getGraphTitle, getGraphConceptLabel, getGraphPublished, getGraphUpdated, getGraphDescription, getGraphLicense, getGraphRights, getGraphFromData, getGraphAudience, getGraphTypes, getGraphLanguage, getGraphInbox, getUserLabelOrIRI, getGraphImage, getGraphDate, processResources, getAgentName, getGraphCreators, getGraphAgent, getGraphSources, getGraphOntologies, getGraphExtensions } from './graph.js';
 import { Icon } from './ui/icons.js';
 import { buttonIcons, getButtonHTML, updateButtons } from './ui/buttons.js'
 import { domSanitizeHTMLBody, domSanitize, sanitizeInsertAdjacentHTML, htmlEncode, sanitizeIRI } from './utils/sanitization.js';
@@ -1480,6 +1480,7 @@ export function getGraphData(s, options) {
   info['agent'] = getGraphAgent(s);
   info['sources'] = getGraphSources(s);
   info['ontologies'] = getGraphOntologies(s);
+  info['extensions'] = getGraphExtensions(s);
 
   //TODO: Refactor
   //FIXME: permissionsActions, specrequirement, skosConceptSchemes are assumed to be from document's policies
@@ -2935,6 +2936,18 @@ export function createOntologiesHTML(urls, options = {}) {
   options['title'] = i18n.tDoc('document-ontologies.dt.textContent');
 
   return createDefinitionListHTML(urls.map(href => ({ href, 'rel': 'dcterms:conformsTo' })), options);
+}
+
+// The Semantic MCP registries the document's agent works with
+export function createExtensionsHTML(urls, options = {}) {
+  urls = uniqueArray((urls || []).filter(Boolean));
+  if (!urls.length) return '';
+
+  options['id'] = options.id || 'document-extensions';
+  options['class'] = options.class || 'extensions';
+  options['title'] = i18n.tDoc('document-extensions.dt.textContent');
+
+  return createDefinitionListHTML(urls.map(href => ({ href, 'rel': 'dcterms:requires' })), options);
 }
 
 // Show the linked container or inbox URL next to its label.

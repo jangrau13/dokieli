@@ -318,6 +318,9 @@ export const buttonIcons = {
   ontology: {
     icon: Icon['.fas.fa-circle-nodes']
   },
+  extension: {
+    icon: Icon['.fas.fa-link']
+  },
   graph: {
     icon: Icon['.fas.fa-circle-nodes']
   },

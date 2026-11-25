@@ -31,7 +31,7 @@ import { cleanProseMirrorOutput } from '../../src/utils/normalization.js';
 import { getHash } from '../../src/util.js';
 import { schema } from '../../src/editor/schema/base.js';
 import Config from '../../src/config.js';
-import { createAgentHTML, createDataSourcesHTML, createOntologiesHTML, getDocument, getGraphData } from '../../src/doc.js';
+import { createAgentHTML, createDataSourcesHTML, createOntologiesHTML, createExtensionsHTML, getDocument, getGraphData } from '../../src/doc.js';
 import { EditorView } from 'prosemirror-view';
 import { history, undoDepth } from 'prosemirror-history';
 import { setDocumentItem, addItemURL, removeItemURL, getItemURLs } from '../../src/editor/utils/documentItems.js';
@@ -46,13 +46,14 @@ const BASE = 'https://example.org/article';
 const AGENT = 'https://agent.example/';
 const SOURCES = ['https://data.example/a.ttl', 'https://data.example/b.ttl'];
 const ONTOLOGIES = ['https://w3id.org/example/onto#'];
+const EXTENSIONS = ['https://registry.example/smcp/registry.ttl'];
 const PREFIX = ['dcterms', 'schema'].map(p => `${p}: ${Config.ns[p]('').value}`).join(' ');
 
 const SCHEMA = 'http://schema.org/';
 const DCTERMS = 'http://purl.org/dc/terms/';
 
 function blocksHTML() {
-  return createAgentHTML(AGENT) + createDataSourcesHTML(SOURCES) + createOntologiesHTML(ONTOLOGIES);
+  return createAgentHTML(AGENT) + createDataSourcesHTML(SOURCES) + createOntologiesHTML(ONTOLOGIES) + createExtensionsHTML(EXTENSIONS);
 }
 
 function parseRDFa(html) {
@@ -76,6 +77,7 @@ async function expectSetup(html) {
   expect(has(quads, BASE, `${SCHEMA}agent`, AGENT)).toBe(true);
   SOURCES.forEach(source => expect(has(quads, BASE, `${DCTERMS}source`, source)).toBe(true));
   ONTOLOGIES.forEach(ontology => expect(has(quads, BASE, `${DCTERMS}conformsTo`, ontology)).toBe(true));
+  EXTENSIONS.forEach(extension => expect(has(quads, BASE, `${DCTERMS}requires`, extension)).toBe(true));
 }
 
 function mount(html) {
@@ -84,7 +86,7 @@ function mount(html) {
   document.body.innerHTML = `<main><article><h1>Title</h1>${html}<p id="p1">Hello brave new world</p></article></main>`;
 }
 
-describe('document agent, data sources and ontologies blocks', () => {
+describe('document agent, data sources, ontologies and extensions blocks', () => {
   it('writes one dl per block with the document as subject', async () => {
     const container = document.createElement('div');
     container.innerHTML = blocksHTML();
@@ -92,6 +94,7 @@ describe('document agent, data sources and ontologies blocks', () => {
     expect(container.querySelector('dl#document-agent a[rel="schema:agent"]').getAttribute('href')).toBe(AGENT);
     expect(Array.from(container.querySelectorAll('dl#document-sources a[rel="dcterms:source"]')).map(a => a.getAttribute('href'))).toEqual(SOURCES);
     expect(Array.from(container.querySelectorAll('dl#document-ontologies a[rel="dcterms:conformsTo"]')).map(a => a.getAttribute('href'))).toEqual(ONTOLOGIES);
+    expect(Array.from(container.querySelectorAll('dl#document-extensions a[rel="dcterms:requires"]')).map(a => a.getAttribute('href'))).toEqual(EXTENSIONS);
 
     await expectSetup(blocksHTML());
   });
@@ -100,6 +103,8 @@ describe('document agent, data sources and ontologies blocks', () => {
     expect(createAgentHTML('')).toBe('');
     expect(createDataSourcesHTML([])).toBe('');
     expect(createOntologiesHTML([ONTOLOGIES[0], ONTOLOGIES[0]]).match(/dcterms:conformsTo/g)).toHaveLength(1);
+    expect(createExtensionsHTML([EXTENSIONS[0], EXTENSIONS[0]]).match(/dcterms:requires/g)).toHaveLength(1);
+    expect(createExtensionsHTML([])).toBe('');
   });
 
   it('survives the editor parse and serialise round trip', async () => {
@@ -110,7 +115,7 @@ describe('document agent, data sources and ontologies blocks', () => {
     const out = document.createElement('div');
     out.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(doc.content));
 
-    expect(Array.from(out.querySelectorAll('dl')).map(dl => dl.id)).toEqual(['document-agent', 'document-sources', 'document-ontologies']);
+    expect(Array.from(out.querySelectorAll('dl')).map(dl => dl.id)).toEqual(['document-agent', 'document-sources', 'document-ontologies', 'document-extensions']);
     await expectSetup(out.innerHTML);
   });
 
@@ -120,6 +125,7 @@ describe('document agent, data sources and ontologies blocks', () => {
     const saved = new DOMParser().parseFromString(getDocument(document.documentElement, { normalize: true }), 'text/html');
 
     expect(saved.querySelector('dl#document-agent a[rel="schema:agent"]').getAttribute('href')).toBe(AGENT);
+    expect(saved.querySelector('dl#document-extensions a[rel="dcterms:requires"]').getAttribute('href')).toBe(EXTENSIONS[0]);
     await expectSetup(saved.body.innerHTML);
   });
 
@@ -128,7 +134,8 @@ describe('document agent, data sources and ontologies blocks', () => {
     const dataset = rdf.dataset([
       rdf.quad(subject, rdf.namedNode(`${SCHEMA}agent`), rdf.namedNode(AGENT)),
       ...SOURCES.map(source => rdf.quad(subject, rdf.namedNode(`${DCTERMS}source`), rdf.namedNode(source))),
-      ...ONTOLOGIES.map(ontology => rdf.quad(subject, rdf.namedNode(`${DCTERMS}conformsTo`), rdf.namedNode(ontology)))
+      ...ONTOLOGIES.map(ontology => rdf.quad(subject, rdf.namedNode(`${DCTERMS}conformsTo`), rdf.namedNode(ontology))),
+      ...EXTENSIONS.map(extension => rdf.quad(subject, rdf.namedNode(`${DCTERMS}requires`), rdf.namedNode(extension)))
     ]);
 
     const info = getGraphData(rdf.grapoi({ dataset }).node(subject), { subjectURI: BASE });
@@ -136,12 +143,13 @@ describe('document agent, data sources and ontologies blocks', () => {
     expect(info.agent).toBe(AGENT);
     expect(info.sources).toEqual(SOURCES);
     expect(info.ontologies).toEqual(ONTOLOGIES);
+    expect(info.extensions).toEqual(EXTENSIONS);
   });
 
   it('reads the blocks from the live document', async () => {
     mount(blocksHTML());
 
-    expect(await getDocumentAgentSetup(BASE)).toEqual({ agent: AGENT, sources: SOURCES, ontologies: ONTOLOGIES });
+    expect(await getDocumentAgentSetup(BASE)).toEqual({ agent: AGENT, sources: SOURCES, ontologies: ONTOLOGIES, extensions: EXTENSIONS });
   });
 });
 
@@ -559,12 +567,14 @@ describe('inline knowledge graphs and ontologies in the document details', () =>
 
     expect(document.querySelector('.document-item-placeholder[data-item="agent"] button.document-item-add')).not.toBeNull();
     expect(document.querySelector('.document-item-placeholder[data-item="ontologies"] button.document-item-add')).not.toBeNull();
+    expect(document.querySelector('.document-item-placeholder[data-item="extensions"] button.document-item-add')).not.toBeNull();
     expect(document.querySelectorAll('#document-sources button.document-item-remove')).toHaveLength(1);
     expect(document.querySelector('#document-sources button.document-item-add')).not.toBeNull();
 
     const saved = savedDocument();
     expect(saved).not.toContain('document-item-placeholder');
     expect(saved).not.toContain('document-ontologies');
+    expect(saved).not.toContain('document-extensions');
     expect(saved).toContain('document-sources');
     expect(view.state.doc.textContent).not.toContain('Add');
   });
@@ -587,8 +597,34 @@ describe('inline knowledge graphs and ontologies in the document details', () =>
     expect(savedDocument()).not.toContain('document-sources');
   });
 
-  it('opens the search from /ontology and /knowledge graph, removing only the slash line', () => {
-    ['ontology', 'data-source'].forEach((button) => {
+  it('adds an extension by a pasted address only, and removes it with "−"', () => {
+    const view = mountEditor('<h1>Title</h1><p>Text</p>');
+
+    document.querySelector('.document-item-placeholder[data-item="extensions"] button.document-item-add').click();
+    const input = document.querySelector('.document-item-search input');
+    expect(input.type).toBe('url');
+
+    // Not an address: nothing is added and the search stays open
+    input.value = 'mcp registry';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(getItemURLs('extensions', view)).toEqual([]);
+    expect(document.querySelector('.document-item-search')).not.toBeNull();
+
+    input.value = EXTENSIONS[0];
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(getItemURLs('extensions', view)).toEqual(EXTENSIONS);
+    expect(document.querySelector('.document-item-search')).toBeNull();
+    expect(savedDocument()).toContain('document-extensions');
+    expect(savedDocument()).toContain(EXTENSIONS[0]);
+
+    document.querySelector('#document-extensions button.document-item-remove').click();
+    expect(getItemURLs('extensions', view)).toEqual([]);
+    expect(savedDocument()).not.toContain('document-extensions');
+  });
+
+  it('opens the search from /ontology, /knowledge graph and /extension, removing only the slash line', () => {
+    ['ontology', 'data-source', 'extension'].forEach((button) => {
       const html = `<h1>Title</h1>${createAgentHTML(AGENT)}<p>Before</p><p>/</p><p>After</p>`;
       const view = mountEditor(html);
       caretOnSlashLine(view);
@@ -596,7 +632,7 @@ describe('inline knowledge graphs and ontologies in the document details', () =>
       openSlashMenu(view).handlePopups(button);
 
       expect(view.state.doc.eq(docWithout(html, '<p>/</p>'))).toBe(true);
-      const kind = button === 'ontology' ? 'ontologies' : 'sources';
+      const kind = { ontology: 'ontologies', 'data-source': 'sources', extension: 'extensions' }[button];
       expect(document.querySelector(`.document-item-placeholder[data-item="${kind}"] .document-item-search`)).not.toBeNull();
     });
   });
@@ -647,6 +683,7 @@ describe('inline knowledge graphs and ontologies in the document details', () =>
     expect(found('kg')).toContain('editor-button-data-source');
     expect(found('ontology')).toContain('editor-button-ontology');
     expect(found('vocabulary')).toContain('editor-button-ontology');
+    expect(found('mcp registry')).toContain('editor-button-extension');
     expect(found('agent')[0]).toBe('editor-button-agent-run');
   });
 });
@@ -676,6 +713,7 @@ describe('agent setup', () => {
     addItemURL('sources', SOURCES[0], view);
     addItemURL('sources', SOURCES[1], view);
     addItemURL('ontologies', ONTOLOGIES[0], view);
+    addItemURL('extensions', EXTENSIONS[0], view);
     addItemURL('agent', AGENT, view);
 
     expect(getItemURLs('sources', view)).toEqual(SOURCES);
@@ -687,6 +725,44 @@ describe('agent setup', () => {
     removeItemURL('ontologies', ONTOLOGIES[0], view);
     expect(serialize(view).querySelector('#document-ontologies')).toBeNull();
     expect(addItemURL('ontologies', 'not a url', view)).toBe(false);
+  });
+
+  it('adds and removes extensions by their address, http or https only', async () => {
+    const view = viewFor('<h1>Title</h1><p>Text</p>');
+
+    expect(addItemURL('extensions', 'ftp://registry.example/smcp/', view)).toBe(false);
+    expect(addItemURL('extensions', 'not a url', view)).toBe(false);
+    expect(getItemURLs('extensions', view)).toEqual([]);
+
+    expect(addItemURL('extensions', EXTENSIONS[0], view)).toBe(true);
+    expect(addItemURL('extensions', 'http://127.0.0.1:7002/registry.ttl', view)).toBe(true);
+    expect(addItemURL('extensions', EXTENSIONS[0], view)).toBe(true);
+    expect(getItemURLs('extensions', view)).toEqual(['http://127.0.0.1:7002/registry.ttl', EXTENSIONS[0]]);
+    expect(serialize(view).querySelectorAll('#document-extensions a[rel="dcterms:requires"]')).toHaveLength(2);
+
+    const quads = await parseRDFa(serialize(view).innerHTML);
+    expect(has(quads, BASE, `${DCTERMS}requires`, EXTENSIONS[0])).toBe(true);
+
+    removeItemURL('extensions', 'http://127.0.0.1:7002/registry.ttl', view);
+    expect(getItemURLs('extensions', view)).toEqual([EXTENSIONS[0]]);
+
+    removeItemURL('extensions', EXTENSIONS[0], view);
+    expect(serialize(view).querySelector('#document-extensions')).toBeNull();
+  });
+
+  it('shows the extension field in the agent setup panel as an address only, without search', () => {
+    const panel = document.createElement('div');
+    panel.innerHTML = agentSetupPanelHTML();
+
+    const section = panel.querySelector('section[data-kind="extensions"]');
+    expect(section.querySelector('form.agent-setup-search')).toBeNull();
+
+    const input = section.querySelector('#agent-setup-extensions-url');
+    expect(input.type).toBe('url');
+    const accepts = (value) => new RegExp(`^(?:${input.getAttribute('pattern')})$`).test(value);
+    expect(accepts(EXTENSIONS[0])).toBe(true);
+    expect(accepts('http://127.0.0.1:7002/registry.ttl')).toBe(true);
+    expect(accepts('ftp://registry.example/')).toBe(false);
   });
 
   it('takes local http knowledge graphs, which only the agent reads, and keeps the agent on https', () => {

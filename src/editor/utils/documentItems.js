@@ -15,12 +15,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// The document's agent, knowledge graphs (dl#document-sources) and ontologies (dl#document-ontologies): document-level
+// The document's agent, knowledge graphs (dl#document-sources), ontologies (dl#document-ontologies) and extensions
+// (dl#document-extensions, Semantic MCP registries): document-level
 // dl blocks that hold links from the document, written through the editor. A block exists only with entries.
 
 import { DOMParser as PMDOMParser } from "prosemirror-model";
 import Config from "../../config.js";
-import { createAgentHTML, createDataSourcesHTML, createOntologiesHTML } from "../../doc.js";
+import { createAgentHTML, createDataSourcesHTML, createOntologiesHTML, createExtensionsHTML } from "../../doc.js";
 import { ensureDocumentPrefixes } from "../../table.js";
 import { fragmentFromString } from "../../utils/html.js";
 import { registerDocumentTransform } from "../../utils/documentTransforms.js";
@@ -30,7 +31,9 @@ export const DOCUMENT_ITEMS = {
   // Read by the agent, never fetched by the browser, so local http addresses are fine
   sources: { id: 'document-sources', rel: 'dcterms:source', prefix: 'dcterms', protocols: ['http:', 'https:'], html: createDataSourcesHTML },
   // Ontology namespaces are names, many of them http
-  ontologies: { id: 'document-ontologies', rel: 'dcterms:conformsTo', prefix: 'dcterms', protocols: ['http:', 'https:'], html: createOntologiesHTML }
+  ontologies: { id: 'document-ontologies', rel: 'dcterms:conformsTo', prefix: 'dcterms', protocols: ['http:', 'https:'], html: createOntologiesHTML },
+  // Registry addresses: the agent reads them, so local http addresses are fine
+  extensions: { id: 'document-extensions', rel: 'dcterms:requires', prefix: 'dcterms', protocols: ['http:', 'https:'], html: createExtensionsHTML }
 };
 
 export function findDocumentItem(doc, id) {

@@ -42,6 +42,7 @@ const SLASH_ALIASES = {
   'agent-run': 'chat',
   'data-source': 'knowledge graph kg dataset sparql',
   ontology: 'vocabulary vocab',
+  extension: 'mcp registry plugin',
   pdf: 'paper article file document'
 };
 
@@ -54,7 +55,7 @@ export class SlashMenu {
     this.menuContainer.style.display = "none";
     this.menuContainer.style.position = "absolute";
 
-    this.slashMenuButtons = ['img', 'table', 'toc', 'language', 'license', 'inbox', 'in-reply-to', 'publication-status', 'resource-type', 'test-suite', 'question', 'questionnaire-inbox', 'agent-run', 'agent', 'data-source', 'ontology', 'pdf'].map(button => ({
+    this.slashMenuButtons = ['img', 'table', 'toc', 'language', 'license', 'inbox', 'in-reply-to', 'publication-status', 'resource-type', 'test-suite', 'question', 'questionnaire-inbox', 'agent-run', 'agent', 'data-source', 'ontology', 'extension', 'pdf'].map(button => ({
       button,
       dom: () => fragmentFromString(getButtonHTML({ button } )).firstChild,
     }));
@@ -270,6 +271,7 @@ export class SlashMenu {
     if (button === 'agent-run') return this.openAgentPanel();
     if (button === 'data-source') return this.openDocumentItemSearch('sources');
     if (button === 'ontology') return this.openDocumentItemSearch('ontologies');
+    if (button === 'extension') return this.openDocumentItemSearch('extensions');
 
     let popupContent = {
       img: this.createImgWidgetHTML(),
