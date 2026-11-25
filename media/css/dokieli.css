@@ -1125,6 +1125,15 @@ margin:0;
 color:var(--do-color-fg-secondary);
 font-size:0.9em;
 }
+/* The request form is part of the chat, not a popup: shown, in its flow */
+.agent-chat .editor-form {
+display:block;
+position:static;
+padding:0;
+border:none;
+box-shadow:none;
+background:none;
+}
 
 .category-checkboxes {
 display:flex;

@@ -416,8 +416,9 @@ const pageTurns = new Map();
 export async function refreshConversation(panel = document.getElementById('agent-chat'), { fetch = storageFetch } = {}) {
   const agent = panel?.dataset.agent;
   if (!agent) return;
-  if (pageTurns.has(Config.DocumentURL)) {
-    renderConversation(panel, pageTurns.get(Config.DocumentURL), agent);
+  // (an agent that runs in the author's browser keeps no conversation: the turns of this page's lifetime)
+  if (panel.dataset.configuration) {
+    renderConversation(panel, pageTurns.get(Config.DocumentURL) || [], agent);
     return;
   }
 
@@ -495,6 +496,13 @@ export async function showAgentChat(view, { pos, context = null, fetch = storage
   // Sanitising drops contenteditable; the chat is not part of the editable document
   chat.setAttribute('contenteditable', 'false');
   chat.dataset.agent = agent;
+  // (an agent that offers codemode's configuration for the document runs here, in the author's browser)
+  const configuration = await codemodeConfiguration(agent, Config.DocumentURL);
+  if (configuration) {
+    chat.dataset.configuration = configuration;
+    // (its reply comes when the request ends: there are no updates to check for)
+    chat.querySelector('.agent-check-updates')?.remove();
+  }
 
   chat.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -521,10 +529,8 @@ export async function showAgentChat(view, { pos, context = null, fetch = storage
     const submit = form.querySelector('.editor-form-submit');
     submit.disabled = true;
 
-    // (an agent that offers codemode's configuration for the document runs here, in the author's browser)
-    const configuration = await codemodeConfiguration(agent, Config.DocumentURL);
-    if (configuration) {
-      await askAgentInPage({ chat, textarea, prompt, context, agent, configuration });
+    if (chat.dataset.configuration) {
+      await askAgentInPage({ chat, textarea, prompt, context, agent, configuration: chat.dataset.configuration });
       submit.disabled = false;
       return;
     }
