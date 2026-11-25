@@ -39,7 +39,7 @@ const builds = new Map();
 export function agentModel() {
   try {
     const set = JSON.parse(localStorage.getItem(MODEL_KEY) || 'null');
-    if (set?.baseUrl && set?.model) return set;
+    if (set?.baseUrl && set?.model) return { apiKey: 'ollama', ...set };
   }
   catch { /* the default */ }
   return Config.Agent.Model;
@@ -93,8 +93,9 @@ function userText({ prompt, context, documentURL, title }) {
 // The text of an assistant message
 const textOf = (message) => (message?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
 
-// Runs the request here; the agent's reply (text), or throws
-export async function runAgentInPage({ prompt, context, agent, configuration, documentURL, title, onScript }) {
+// Runs the request here; the agent's reply (text), or throws. `onProgress` hears what the agent is doing: thinking,
+// running its nth script, or writing its reply (with the text so far)
+export async function runAgentInPage({ prompt, context, agent, configuration, documentURL, title, onProgress }) {
   const { open, codemodeAgent } = await codemodeBuild(agent);
   const login = (input, init) => Config.Session.authFetch(new Request(input, init));
   const controller = new AbortController();
@@ -102,11 +103,21 @@ export async function runAgentInPage({ prompt, context, agent, configuration, do
   try {
     const pi = codemodeAgent(opened, agentModel(), { signal: controller.signal, messages: conversations.get(documentURL) || [] });
     let scripts = 0;
+    let text = '';
     pi.subscribe((event) => {
-      if (event.type !== 'tool_execution_start') return;
-      scripts += 1;
-      onScript?.(scripts);
-      if (scripts > MAX_SCRIPTS) pi.abort();
+      if (event.type === 'message_start' && event.message?.role === 'assistant') {
+        text = '';
+        onProgress?.({ state: 'thinking' });
+      }
+      else if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
+        text += event.assistantMessageEvent.delta;
+        onProgress?.({ state: 'writing', text });
+      }
+      else if (event.type === 'tool_execution_start') {
+        scripts += 1;
+        onProgress?.({ state: 'working', step: scripts });
+        if (scripts > MAX_SCRIPTS) pi.abort();
+      }
     });
     await pi.prompt(userText({ prompt, context, documentURL, title }));
     conversations.set(documentURL, pi.state.messages);

@@ -97,9 +97,9 @@ export default {
     ContentType: 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
     // The last turns the agent panel shows
     ConversationLimit: 20,
-    // The model of an agent that runs in the author's browser (an OpenAI-compatible server); the author's own setting
-    // in localStorage (DO.Config.Agent.Model) wins
-    Model: { baseUrl: 'http://localhost:11434/v1', model: 'glm-5.3-flash:cloud' }
+    // The model of an agent that runs in the author's browser (an OpenAI-compatible server and its key: Ollama needs
+    // none and takes any); the author's own setting in localStorage (DO.Config.Agent.Model) wins
+    Model: { baseUrl: 'http://localhost:11434/v1', model: 'glm-5.3-flash:cloud', apiKey: 'ollama' }
   },
   MathAvailable: (typeof MathJax !== 'undefined'),
   EditorEnabled: false,

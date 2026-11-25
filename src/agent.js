@@ -574,14 +574,32 @@ async function askAgentInPage({ chat, textarea, prompt, context, agent, configur
   turn({ actor: Config.User.IRI, content: `<p>${htmlEncode(prompt)}</p>`, published: getDateTimeISO(), context });
   const progressId = agentMessage('agent.message.sending', { timer: null, extra: ` ${Icon['.fas.fa-circle-notch.fa-spin.fa-fw']}` });
 
+  // The agent's turn while it runs: what it is doing, then its reply as it is written
+  const list = chat.querySelector('.agent-conversation');
+  const live = fragmentFromString(`<li class="agent-conversation-agent agent-conversation-live" aria-busy="true"><p class="agent-status"></p><div dir="auto"></div></li>`).firstElementChild;
+  list.appendChild(live);
+  const status = live.querySelector('.agent-status');
+  const text = live.querySelector('div');
+  const onProgress = ({ state, step, text: written }) => {
+    const key = `dialog.agent.status.${state}.p`;
+    status.dataset.i18n = key;
+    status.textContent = i18n.t(`${key}.textContent`, { step });
+    if (state === 'writing') text.textContent = written;
+    else if (state === 'thinking') text.textContent = '';
+    live.scrollIntoView?.({ block: 'nearest' });
+  };
+  onProgress({ state: 'thinking' });
+
   let reply;
   try {
-    reply = await runAgentInPage({ prompt, context, agent, configuration, documentURL, title: document.title });
+    reply = await runAgentInPage({ prompt, context, agent, configuration, documentURL, title: document.title, onProgress });
   }
   catch (error) {
+    live.remove();
     agentMessage('agent.message.failed', { type: 'error', timer: null, vars: { error: error?.message || String(error) }, clearId: progressId });
     return;
   }
+  live.remove();
 
   turn({ actor: agent, content: `<p>${htmlEncode(reply || '')}</p>`, published: getDateTimeISO() });
   agentMessage('agent.message.checked', { type: 'success', clearId: progressId });
