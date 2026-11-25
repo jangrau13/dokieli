@@ -21,12 +21,10 @@ limitations under the License.
 // (typeof), a fragment of the document as its subject (about, also its id), the passage as its name (the ontology's
 // own name property when it has one, else rdfs:label), and where it came from: the paragraph and the PDF's page
 // (prov:wasDerivedFrom). The element declares its prefixes itself, so it reads the same wherever it is placed; the
-// paragraph's text stays its literal through its content attribute. Details filled in later (the agent's formFor) are
-// hidden data about the same subject in the document's embedded data (head script#meta-turtle); untyping a passage
-// takes them out with it.
+// paragraph's text stays its literal through its content attribute. Details the agent fills in later are hidden data about
+// the same subject in the document's embedded data (head script#meta-turtle); untyping a passage takes them out with it.
 
 import { DOMParser as PMDOMParser, DOMSerializer } from "prosemirror-model";
-import rdf from "rdf-ext";
 import { Readable } from "readable-stream";
 import Config from "../../config.js";
 import { getRDFParser, getRDFSerializer, getGraphFromData, streamToString } from "../../graph.js";
@@ -479,56 +477,7 @@ export async function removeHiddenDetails(thing, base = Config.DocumentURL) {
   return gone.size;
 }
 
-// Adds statements to the embedded data (those it holds already once)
-export async function addHiddenDetails(added, base = Config.DocumentURL) {
-  const quads = await embeddedQuads(base);
-  const dataset = rdf.dataset(quads);
-  added.forEach(q => dataset.add(q));
-  await setEmbeddedQuads([...dataset], base);
-}
-
-// Restores the embedded data as it was (a write that could not be saved)
-export function embeddedSnapshot() {
-  const s = embedded();
-  const copy = s ? s.cloneNode(true) : null;
-  return () => {
-    embedded()?.remove();
-    if (copy) document.head.appendChild(copy);
-  };
-}
-
-// The statements of the answers to the agent's form by the plan the surface carries (the agent server's planQuads):
-// the thing with each field's checked values, a value left as it was read stated as derived from its source
-export function planQuads(plan, values, form) {
-  const { namedNode, literal, quad } = rdf;
-  const s = namedNode(plan.thing);
-  const out = [quad(s, namedNode(`${RDF}type`), namedNode(plan.type)), quad(s, namedNode(`${DCTERMS}conformsTo`), namedNode(form))];
-  const textOf = (dt, v) => {
-    const t = typeof v === 'boolean' ? String(v) : String(v).trim();
-    return !dt || dt === 'http://www.w3.org/2001/XMLSchema#string' ? literal(t) : literal(t, namedNode(dt));
-  };
-  for (const f of plan.fields) {
-    const v = values[f.key];
-    const given = (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v])
-      .filter(x => x !== '' && x !== null && x !== undefined && !f.stated?.includes(String(x).trim()));
-    if (!given.length) continue;
-    const p = namedNode(f.path);
-    const objects = f.as === 'made' ? [namedNode(f.made.thing)]
-      : f.as === 'thing' ? given.map(x => namedNode(String(x).trim())) : given.map(x => textOf(f.datatype, x));
-    if (f.made) out.push(quad(objects[0], namedNode(`${RDF}type`), namedNode(f.made.type)), quad(objects[0], namedNode(f.made.path), textOf(f.made.datatype, given[0])));
-    objects.forEach(o => out.push(quad(s, p, o)));
-    if (f.source && f.statement && f.prefilled !== undefined && JSON.stringify(v) === JSON.stringify(f.prefilled)) {
-      objects.forEach((o, i) => {
-        const st = namedNode(i ? `${f.statement}-${i + 1}` : f.statement);
-        out.push(quad(st, namedNode(`${RDF}type`), namedNode(`${RDF}Statement`)), quad(st, namedNode(`${RDF}subject`), s), quad(st, namedNode(`${RDF}predicate`), p),
-          quad(st, namedNode(`${RDF}object`), o), quad(st, namedNode(`${PROV}wasDerivedFrom`), namedNode(f.source)));
-      });
-    }
-  }
-  return out;
-}
-
 // The request to the agent for a typed passage's details, in the author's words
 export function fillInDetailsPrompt({ name, thing, typeLabel, pdfTitle }) {
-  return `Fill in the details of “${name}” (${thing}), a ${typeLabel}, from what the PDF “${pdfTitle}” in this document says: show me the form for it with the values you find there filled in, each with the part of the PDF it comes from, so that I can check them.`;
+  return `Fill in the details of “${name}” (${thing}), a ${typeLabel}, from what the PDF “${pdfTitle}” in this document says: fill in its fields with the values you find there, each with the part of the PDF it comes from, so that I can check them.`;
 }

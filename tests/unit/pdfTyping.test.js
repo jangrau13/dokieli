@@ -18,35 +18,29 @@ limitations under the License.
 // Typing a passage of a PDF (pdfTyping.js, pdfViewer.js): the classes of the document's ontologies (SDMOnto), a
 // selection on a PDF's page found in its paragraphs, the typed element in the PDF's text and its statements (parsed
 // back as RDFa, as dokieli and the agent's HTML→RDF read them), kept on save, taken off again with the details kept
-// about the thing, and the agent's answers written by the browser into a document the agent's server does not keep.
+// about the thing.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-vi.mock('@dokieli/notifications', async (importOriginal) => ({ ...(await importOriginal()), discoverInbox: vi.fn(), postNotification: vi.fn() }));
-vi.mock('../../src/consent.js', async (importOriginal) => ({ ...(await importOriginal()), requestOriginConsent: vi.fn() }));
 vi.mock('../../src/sync.js', async (importOriginal) => ({ ...(await importOriginal()), markLocalSnapshotPublished: vi.fn(async () => {}) }));
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import rdf from 'rdf-ext';
 import { RdfaParser } from 'rdfa-streaming-parser';
 import { DOMParser as PMDOMParser } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { history } from 'prosemirror-history';
-import { discoverInbox, postNotification } from '@dokieli/notifications';
-import { requestOriginConsent } from '../../src/consent.js';
 import Config from '../../src/config.js';
-import { createAgentHTML, createOntologiesHTML, getDocument } from '../../src/doc.js';
+import { createOntologiesHTML, getDocument } from '../../src/doc.js';
 import { schema } from '../../src/editor/schema/base.js';
 import { documentItemsToolsPlugin } from '../../src/editor/plugins/documentItemsTools.js';
 import { pdfElementHTML } from '../../src/editor/utils/pdfAssets.js';
 import {
   parseOntology, classesOfOntology, searchClasses, matchSelection, pdfParagraphs, typedThingHTML, typePassage, untypePassage,
-  findTypedThings, hiddenDetails, addHiddenDetails, planQuads, fillInDetailsPrompt, documentClasses
+  findTypedThings, hiddenDetails, fillInDetailsPrompt, documentClasses
 } from '../../src/editor/utils/pdfTyping.js';
 import { PdfViewer, untype, closeTypingPopover } from '../../src/editor/utils/pdfViewer.js';
-import { sendAgentEvent } from '../../src/agent.js';
 
 const BASE = 'https://example.org/article';
 const ONTOLOGY = 'https://agent.example/ontologies/sdmonto.ttl';
@@ -263,45 +257,26 @@ describe('a typed passage in the PDF’s text', () => {
 
 describe('details kept about a typed thing', () => {
   const thing = `${BASE}#deer-population`;
-  const PLAN = {
-    thing, type: `${SDM}Stock`,
-    fields: [
-      { key: 'f1', path: `${SDM}hasInitialValue`, as: 'made', made: { thing: `${thing}-initial-value`, type: `${SDM}Expression`, path: `${SDM}hasStrExpression`, datatype: 'http://www.w3.org/2001/XMLSchema#string' }, source: `${BASE}#pdf-paper-p3`, prefilled: '1200', statement: `${thing}-initial-value-source` },
-      { key: 'f2', path: `${SDM}hasName`, as: 'text', stated: ['deer population'] },
-      { key: 'f3', path: `${SDM}isNonNegative`, as: 'text', datatype: 'http://www.w3.org/2001/XMLSchema#boolean', source: `${BASE}#pdf-paper-p3`, prefilled: true, statement: `${thing}-never-below-zero-source` },
-      { key: 'f4', path: `${SDM}primitiveOf`, as: 'thing' }
-    ]
-  };
-  const FORM = 'https://storage.example/forms/stock.ttl#form';
-  const show = (quads) => quads.map(q => [q.subject.value, q.predicate.value, q.object.value]);
 
   beforeEach(() => { Config.DocumentURL = BASE; });
-
-  it('are the statements of the agent’s plan: values left as read derived from their source, what the passage states not again', () => {
-    const quads = show(planQuads(PLAN, { f1: '1200', f2: 'deer population', f3: false, f4: 'https://example.org/models/deer.ttl#model' }, FORM));
-    expect(quads).toEqual(expect.arrayContaining([
-      [thing, `${RDF}type`, `${SDM}Stock`],
-      [thing, 'http://purl.org/dc/terms/conformsTo', FORM],
-      [thing, `${SDM}hasInitialValue`, `${thing}-initial-value`],
-      [`${thing}-initial-value`, `${SDM}hasStrExpression`, '1200'],
-      [`${thing}-initial-value-source`, `${PROV}wasDerivedFrom`, `${BASE}#pdf-paper-p3`],
-      [`${thing}-initial-value-source`, `${RDF}object`, `${thing}-initial-value`],
-      [thing, `${SDM}isNonNegative`, 'false'],
-      [thing, `${SDM}primitiveOf`, 'https://example.org/models/deer.ttl#model']
-    ]));
-    expect(quads.some(([, p]) => p === `${SDM}hasName`)).toBe(false);
-    // ("never below zero" was changed from what was read: no statement says where it came from)
-    expect(quads.some(([s]) => s === `${thing}-never-below-zero-source`)).toBe(false);
-  });
 
   it('go into the embedded data, and go with the type when it is taken off, after asking', async () => {
     const view = mountEditor(`<h1>A Paper</h1>${pdfHTML()}`);
     const id = typePassage(view, { ...matchSelection(paragraphsOf(), { page: 2, selected: 'deer population' }), type: await stock(), pdfHref: 'paper.pdf' });
-    const other = rdf.quad(rdf.namedNode(`${BASE}#else`), rdf.namedNode(`${RDFS}label`), rdf.literal('Something else'));
-    await addHiddenDetails([...planQuads(PLAN, { f1: '1200', f4: 'https://example.org/models/deer.ttl#model' }, FORM), other]);
-    const script = document.querySelector('head script#meta-turtle');
-    expect(script.textContent).toMatch(/^#\/\/<!\[CDATA\[\n/);
-    expect(script.textContent).toContain('"1200"');
+    // the details kept about the thing, and a statement about something else, as the embedded data holds them
+    const script = document.createElement('script');
+    script.id = 'meta-turtle';
+    script.title = 'Turtle';
+    script.type = 'text/turtle';
+    script.textContent = [
+      `#${Config.CDATAStart}`,
+      `<${thing}> a <${SDM}Stock>; <${SDM}hasInitialValue> <${thing}-initial-value>.`,
+      `<${thing}-initial-value> a <${SDM}Expression>; <${SDM}hasStrExpression> "1200".`,
+      `<${thing}-initial-value-source> a <${RDF}Statement>; <${RDF}subject> <${thing}>; <${RDF}predicate> <${SDM}hasInitialValue>; <${RDF}object> <${thing}-initial-value>; <${PROV}wasDerivedFrom> <${BASE}#pdf-paper-p3>.`,
+      `<${BASE}#else> <${RDFS}label> "Something else".`,
+      `#${Config.CDATAEnd}`
+    ].join('\n');
+    document.head.appendChild(script);
     expect(savedDocument()).toContain('id="meta-turtle"');
     // (hidden: nothing shows in the document)
     expect(document.querySelector('article').textContent).not.toContain('1200"');
@@ -330,7 +305,7 @@ describe('details kept about a typed thing', () => {
 
   it('are asked of the agent in the author’s words, naming the thing', () => {
     expect(fillInDetailsPrompt({ name: 'deer population', thing, typeLabel: 'Stock', pdfTitle: 'A Small Paper About Deer' }))
-      .toBe(`Fill in the details of “deer population” (${thing}), a Stock, from what the PDF “A Small Paper About Deer” in this document says: show me the form for it with the values you find there filled in, each with the part of the PDF it comes from, so that I can check them.`);
+      .toBe(`Fill in the details of “deer population” (${thing}), a Stock, from what the PDF “A Small Paper About Deer” in this document says: fill in its fields with the values you find there, each with the part of the PDF it comes from, so that I can check them.`);
   });
 });
 
@@ -402,61 +377,5 @@ describe('highlighting text on a PDF’s page', () => {
     expect(viewer.selected()).toEqual({ error: 'several-paragraphs' });
     expect(document.querySelector('.pdf-typing-popover').textContent).toContain('more than one paragraph');
     expect(findTypedThings(view.state.doc)).toEqual([]);
-  });
-});
-
-describe('the answers to the agent’s form for a document kept elsewhere (a pod)', () => {
-  const POD_DOC = 'https://pod.example/notes/paper.html';
-  const thing = `${POD_DOC}#deer-population`;
-  const form = 'https://storage.example/forms/stock.ttl#form';
-  const plan = {
-    thing, type: `${SDM}Stock`,
-    fields: [{ key: 'f1', path: `${SDM}hasInitialValue`, as: 'made', made: { thing: `${thing}-initial-value`, type: `${SDM}Expression`, path: `${SDM}hasStrExpression`, datatype: 'http://www.w3.org/2001/XMLSchema#string' }, source: `${POD_DOC}#pdf-paper-p3`, prefilled: '1200', statement: `${thing}-initial-value-source` }]
-  };
-  const messages = [
-    { version: '1.0', createSurface: { surfaceId: 's1', catalogId: 'basic' } },
-    { version: '1.0', updateDataModel: { surfaceId: 's1', path: '/', value: { values: { f1: '1200' }, form: { type: `${SDM}Stock`, label: 'Stock', link: form, writer: 'browser', thing, plan } } } }
-  ];
-  let puts;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    stubLayout();
-    Config.DocumentURL = POD_DOC;
-    Config.DocumentAction = 'open';
-    Config.Editor = { mode: 'author' };
-    Config.User.IRI = 'https://alice.example/#me';
-    Config.Resource[POD_DOC] = { digestSRI: 'not the document on screen' };
-    requestOriginConsent.mockResolvedValue(true);
-    discoverInbox.mockResolvedValue('https://agent.example/inbox/agent/');
-    postNotification.mockResolvedValue({ outcome: 'created', location: 'https://agent.example/inbox/agent/1' });
-    document.head.querySelector('script#meta-turtle')?.remove();
-    document.body.innerHTML = `<main><article>${createAgentHTML('https://agent.example/')}<p>Text.</p></article></main>`;
-    // (the author's own requests: dokieli's save through the storage, as a fetch with their session)
-    puts = [];
-    const fetchMock = vi.fn(async (url, init) => { puts.push({ url, body: init.body }); return { ok: true, status: 205, headers: new Headers() }; });
-    Config.Storage = { save: vi.fn((url, _links, data) => fetchMock(url, { method: 'PUT', body: data })) };
-  });
-  afterEach(() => { delete Config.Storage; });
-
-  it('writes them into the document’s embedded data with the author’s session, then tells the agent the thing it saved', async () => {
-    const result = await sendAgentEvent({ surface: 's1', event: 'submit', data: { f1: '1200' } }, { messages, agent: 'https://agent.example/' });
-    expect(result).not.toBeNull();
-    expect(puts.map(p => p.url)).toEqual([POD_DOC]);
-    expect(puts[0].body).toContain('<script id="meta-turtle"');
-    expect(puts[0].body).toContain('"1200"');
-    expect(puts[0].body).toContain('http://www.w3.org/ns/prov#wasDerivedFrom');
-    const [, body] = postNotification.mock.calls[0];
-    const event = JSON.parse(body.object.attachment[0].content);
-    expect(event.data).toEqual({ f1: '1200', form, saved: thing });
-  });
-
-  it('sends nothing and keeps nothing when the author may not write the document', async () => {
-    Config.Storage.save.mockImplementation(async () => { throw Object.assign(new Error('Forbidden'), { status: 403 }); });
-    const result = await sendAgentEvent({ surface: 's1', event: 'submit', data: { f1: '1200' } }, { messages, agent: 'https://agent.example/' });
-    expect(result).toBeNull();
-    expect(postNotification).not.toHaveBeenCalled();
-    expect(document.querySelector('head script#meta-turtle')).toBeNull();
-    expect(document.body.textContent).toContain('the document could not be saved');
   });
 });

@@ -1125,20 +1125,6 @@ margin:0;
 color:var(--do-color-fg-secondary);
 font-size:0.9em;
 }
-/* A surface the agent drew (a2ui.js): its components carry the basic catalog's own styles */
-.agent-surface {
-display:block;
-margin:0.5em 0;
-padding:0.5em;
-border:1px solid var(--do-color-accent);
-border-radius:0.25em;
-}
-.agent-surface[data-answered] {
-opacity:0.75;
-}
-.agent-surface a2ui-surface {
-display:block;
-}
 
 .category-checkboxes {
 display:flex;

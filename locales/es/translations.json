@@ -1624,6 +1624,5 @@
   "editor.document-items.search.button.textContent": "Buscar",
   "editor.document-items.set.button.textContent": "Establecer",
   "dialog.agent-setup.ontologies.from-agent.textContent": "Del agente",
-  "dialog.agent-setup.ontologies.from-lov.textContent": "De Linked Open Vocabularies",
-  "agent.message.form-failed.textContent": "No se envió al agente: el formulario no se pudo guardar en su almacenamiento ({{error}})."
+  "dialog.agent-setup.ontologies.from-lov.textContent": "De Linked Open Vocabularies"
 }
