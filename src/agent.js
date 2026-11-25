@@ -38,6 +38,7 @@ import { Icon } from './ui/icons.js';
 import { annotationIgnoreSelector, getAnnotationContainer, getSelectedParentElement } from './editor/utils/annotation.js';
 import { showUserIdentityInput } from './auth.js';
 import { agentChatPosition, closeAgentChatWidget, openAgentChatWidget } from './editor/plugins/agentChat.js';
+import { codemodeConfiguration, runAgentInPage } from './agent-page.js';
 
 // A conversation turn is text to read: dokieli's usual allowance for scripts and frames does not apply
 const CONVERSATION_SANITIZE = { ADD_TAGS: [], FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'style'] };
@@ -408,10 +409,17 @@ function showConversationStatus(panel, key, vars = {}) {
   panel.querySelector('.agent-conversation').replaceChildren(fragmentFromString(`<li class="agent-conversation-status" data-i18n="${key}">${i18n.t(`${key}.textContent`, vars)}</li>`));
 }
 
+// The turns of conversations run in the author's browser, by document, while the page is open (the agent keeps none)
+const pageTurns = new Map();
+
 // Reads the conversation again, finding where it is the first time
 export async function refreshConversation(panel = document.getElementById('agent-chat'), { fetch = storageFetch } = {}) {
   const agent = panel?.dataset.agent;
   if (!agent) return;
+  if (pageTurns.has(Config.DocumentURL)) {
+    renderConversation(panel, pageTurns.get(Config.DocumentURL), agent);
+    return;
+  }
 
   showConversationStatus(panel, 'dialog.agent.conversation.loading.li');
 
@@ -513,6 +521,14 @@ export async function showAgentChat(view, { pos, context = null, fetch = storage
     const submit = form.querySelector('.editor-form-submit');
     submit.disabled = true;
 
+    // (an agent that offers codemode's configuration for the document runs here, in the author's browser)
+    const configuration = await codemodeConfiguration(agent, Config.DocumentURL);
+    if (configuration) {
+      await askAgentInPage({ chat, textarea, prompt, context, agent, configuration });
+      submit.disabled = false;
+      return;
+    }
+
     const result = await sendAgentRequest({ prompt, context, agent });
 
     submit.disabled = false;
@@ -536,6 +552,34 @@ export async function showAgentChat(view, { pos, context = null, fetch = storage
 
   await refreshConversation(chat, { fetch });
   return chat;
+}
+
+// A request run in the author's browser: the author's turn at once, the agent's reply when the run ends, then the
+// document's changes as remote changes
+async function askAgentInPage({ chat, textarea, prompt, context, agent, configuration }) {
+  const documentURL = Config.DocumentURL;
+  if (!await saveUnsavedChanges(documentURL)) return;
+
+  const turns = pageTurns.get(documentURL) || [];
+  pageTurns.set(documentURL, turns);
+  const turn = (item) => { turns.push(item); appendConversationItem(chat, item); };
+
+  textarea.value = '';
+  turn({ actor: Config.User.IRI, content: `<p>${htmlEncode(prompt)}</p>`, published: getDateTimeISO(), context });
+  const progressId = agentMessage('agent.message.sending', { timer: null, extra: ` ${Icon['.fas.fa-circle-notch.fa-spin.fa-fw']}` });
+
+  let reply;
+  try {
+    reply = await runAgentInPage({ prompt, context, agent, configuration, documentURL, title: document.title });
+  }
+  catch (error) {
+    agentMessage('agent.message.failed', { type: 'error', timer: null, vars: { error: error?.message || String(error) }, clearId: progressId });
+    return;
+  }
+
+  turn({ actor: agent, content: `<p>${htmlEncode(reply || '')}</p>`, published: getDateTimeISO() });
+  agentMessage('agent.message.checked', { type: 'success', clearId: progressId });
+  await checkAgentUpdates();
 }
 
 // The agent's edits come in the way any remote change does; its replies into the open panel
