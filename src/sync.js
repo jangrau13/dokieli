@@ -868,32 +868,33 @@ export async function enableAutoSave(key, options = {}) {
   // to PUT an empty body to the server. The first real save happens on the
   // next user edit via handleInputPaste.
 
-  const handleInputPaste = (e) => {
-    //I love that this function is called sync but it is async
-    const sync = async (key, options) => {
-      await autoSave(key, options);
+  //I love that this function is called sync but it is async
+  const sync = async (key, options) => {
+    await autoSave(key, options);
 
-      // New documents (no URL yet) and review/diff editors must not sync to remote.
-      if (Config.Editor['new'] || Config.Editor['review']) return;
+    // New documents (no URL yet) and review/diff editors must not sync to remote.
+    if (Config.Editor['new'] || Config.Editor['review']) return;
 
-      const storageObject = await getDeviceStorageItem(Config.DocumentURL);
-      const remoteAutoSaveEnabled = (storageObject && storageObject.autoSave !== undefined) ? storageObject.autoSave : true;
+    const storageObject = await getDeviceStorageItem(Config.DocumentURL);
+    const remoteAutoSaveEnabled = (storageObject && storageObject.autoSave !== undefined) ? storageObject.autoSave : true;
 
-      if (remoteAutoSaveEnabled) {
-        if (isGitForgeTarget(Config.DocumentURL)) {
-          if (!autoSaveRemoteNoticeShown) {
-            autoSaveRemoteNoticeShown = true;
-            showActionMessage(document.body, {
-              content: 'Autosave to GitHub is disabled. Use Save to commit changes.',
-              type: 'info',
-              timer: 7000,
-            });
-          }
-          return;
+    if (remoteAutoSaveEnabled) {
+      if (isGitForgeTarget(Config.DocumentURL)) {
+        if (!autoSaveRemoteNoticeShown) {
+          autoSaveRemoteNoticeShown = true;
+          showActionMessage(document.body, {
+            content: 'Autosave to GitHub is disabled. Use Save to commit changes.',
+            type: 'info',
+            timer: 7000,
+          });
         }
-        syncLocalRemoteResource();
+        return;
       }
+      syncLocalRemoteResource();
     }
+  }
+
+  const handleInputPaste = (e) => {
 
     if (e.target.closest('.ProseMirror[contenteditable]')) {
       // debounceTimeout = debounce(() => autoSave, Config.AutoSave.Timer)(key, options);
@@ -916,13 +917,35 @@ export async function enableAutoSave(key, options = {}) {
     }
   }
 
+  // The document's data changes too when a script changes its data blocks (a tool on the page writing its statements,
+  // a form saving its values): those changes are saved as an edit is
+  const dataBlockObserver = new MutationObserver((mutations) => {
+    if (!mutations.some(changesDataBlock)) return;
+    if (debounceTimeout) clearTimeout(debounceTimeout);
+    debounceTimeout = setTimeout(async () => await sync(key, options), Config.AutoSave.Timer);
+  });
+
   // TODO: check remote in intervals if no input
   // Replace a previous handler so saves don't stack
   removeAutoSaveHandler(key, options.method);
   Config.AutoSave.Items[key][options.method].handler = handleInputPaste;
+  Config.AutoSave.Items[key][options.method].observer = dataBlockObserver;
   document.addEventListener('input', handleInputPaste);
   document.addEventListener('paste', handleInputPaste);
   document.addEventListener('keydown', handleInputPaste);
+  dataBlockObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['type'] });
+}
+
+// The document's data blocks: script elements of an RDF serialization
+const DATA_BLOCK = 'script[type="text/turtle"], script[type="application/ld+json"], script[type="application/trig"], script[type="application/n-triples"], script[type="application/n-quads"]';
+
+// Whether a change of the page adds, removes or changes a data block
+export function changesDataBlock(mutation) {
+  const isBlock = (node) => node?.nodeType === Node.ELEMENT_NODE && node.matches(DATA_BLOCK);
+  const inBlock = (node) => isBlock(node) || isBlock(node?.parentElement);
+  if (mutation.type === 'characterData') return inBlock(mutation.target.parentNode);
+  if (mutation.type === 'attributes') return mutation.target.nodeName === 'SCRIPT';
+  return inBlock(mutation.target) || [...mutation.addedNodes, ...mutation.removedNodes].some((n) => isBlock(n) || (n.nodeType === Node.ELEMENT_NODE && n.querySelector?.(DATA_BLOCK)));
 }
 
 // Debounced local snapshot, independent of the remote autosave toggle
@@ -958,6 +981,8 @@ export async function disableLocalBackup(key, options = {}) {
 }
 
 function removeAutoSaveHandler(key, method) {
+  Config.AutoSave.Items[key]?.[method]?.observer?.disconnect();
+  if (Config.AutoSave.Items[key]?.[method]) delete Config.AutoSave.Items[key][method].observer;
   const handler = Config.AutoSave.Items[key]?.[method]?.handler;
   if (!handler) return;
   document.removeEventListener('input', handler);

@@ -17,6 +17,7 @@ limitations under the License.
 
 import { test, expect, vi, } from 'vitest';
 import {
+  changesDataBlock,
   disableAutoSave,
   enableAutoSave
 } from '../../src/sync.js';
@@ -137,4 +138,58 @@ test('syncLocalRemoteResource discards unsaved device copies when asked, and kee
     delete Config.Resource[url];
     vi.restoreAllMocks();
   }
+});
+
+// The changes a MutationObserver sees while `change` runs
+async function mutationsOf(change) {
+  const seen = [];
+  const observer = new MutationObserver((ms) => seen.push(...ms));
+  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['type'] });
+  change();
+  await new Promise((r) => setTimeout(r, 0));
+  seen.push(...observer.takeRecords());
+  observer.disconnect();
+  return seen;
+}
+
+test('a data block added, changed or removed by a script is a change of the document\'s data; other changes are not', async () => {
+  let block;
+  expect((await mutationsOf(() => {
+    block = document.createElement('script');
+    block.type = 'text/turtle';
+    block.textContent = '<#k7f> a <#q8z> .';
+    document.head.appendChild(block);
+  })).some(changesDataBlock)).toBe(true);
+  expect((await mutationsOf(() => { block.textContent = '<#k7f> a <#w2m> .'; })).some(changesDataBlock)).toBe(true);
+  expect((await mutationsOf(() => { block.firstChild.data = '<#k7f> a <#q8z> .'; })).some(changesDataBlock)).toBe(true);
+  expect((await mutationsOf(() => { block.remove(); })).some(changesDataBlock)).toBe(true);
+
+  expect((await mutationsOf(() => {
+    const section = document.createElement('section');
+    section.innerHTML = '<script type="application/ld+json">{"@id": "#k7f"}</script>';
+    document.body.appendChild(section);
+  })).some(changesDataBlock)).toBe(true);
+
+  expect((await mutationsOf(() => {
+    const p = document.createElement('p');
+    p.textContent = 'k7f';
+    document.body.appendChild(p);
+    p.textContent = 'q8z';
+  })).some(changesDataBlock)).toBe(false);
+  expect((await mutationsOf(() => {
+    const code = document.createElement('script');
+    code.textContent = 'void 0';
+    document.head.appendChild(code);
+  })).some(changesDataBlock)).toBe(false);
+});
+
+test('autosave watches the data blocks while it is on, and stops when it is off', async () => {
+  vi.spyOn(storage, 'updateDeviceStorageItem').mockResolvedValue(undefined);
+  await enableAutoSave('data-key', { method: 'IndexedDB' });
+  const observer = Config.AutoSave.Items['data-key'].IndexedDB.observer;
+  expect(observer).toBeInstanceOf(MutationObserver);
+  const disconnect = vi.spyOn(observer, 'disconnect');
+  await disableAutoSave('data-key', { method: 'IndexedDB' });
+  expect(disconnect).toHaveBeenCalled();
+  expect(Config.AutoSave.Items['data-key'].IndexedDB.observer).toBeUndefined();
 });
