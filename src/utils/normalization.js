@@ -461,7 +461,8 @@ export function normalizeWhitespace(root = document.documentElement) {
         // reject if this text node is inside one of these
         for (let p = node.parentNode; p; p = p.parentNode) {
           const tag = p.nodeName?.toLowerCase?.();
-          if (['pre', 'code', 'samp', 'kbd', 'var', 'textarea', 'style'].includes(tag)) {
+          // (a script's text is code or data, such as a data block, whose line breaks are part of it)
+          if (['pre', 'code', 'samp', 'kbd', 'var', 'textarea', 'style', 'script'].includes(tag)) {
             return NodeFilter.FILTER_REJECT;
           }
         }
