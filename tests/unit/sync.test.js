@@ -193,3 +193,45 @@ test('autosave watches the data blocks while it is on, and stops when it is off'
   expect(disconnect).toHaveBeenCalled();
   expect(Config.AutoSave.Items['data-key'].IndexedDB.observer).toBeUndefined();
 });
+
+test('a script that waits for its change of the data to be saved has it saved at once, without waiting for the pause', async () => {
+  vi.spyOn(storage, 'updateDeviceStorageItem').mockResolvedValue(undefined);
+  // (remote autosave off: the save ends with the device's copy)
+  vi.spyOn(storage, 'getDeviceStorageItem').mockResolvedValue({ autoSave: false });
+  await enableAutoSave('now-key', { method: 'IndexedDB' });
+  const block = document.createElement('script');
+  block.type = 'text/turtle';
+  block.textContent = '<#k7f> a <#q8z> .';
+  document.head.appendChild(block);
+  const waits = [];
+  document.dispatchEvent(new CustomEvent('page-data-changed', { detail: { waitUntil: (p) => waits.push(p) } }));
+  expect(waits).toHaveLength(1);
+  await expect(waits[0]).resolves.toBeUndefined();
+
+  const remove = vi.spyOn(document, 'removeEventListener');
+  await disableAutoSave('now-key', { method: 'IndexedDB' });
+  expect(remove).toHaveBeenCalledWith('page-data-changed', expect.any(Function));
+  expect(Config.AutoSave.Items['now-key'].IndexedDB.saveNow).toBeUndefined();
+  block.remove();
+  vi.restoreAllMocks();
+});
+
+test('a save the remote does not have fails with dokieli\'s words of why', async () => {
+  vi.spyOn(storage, 'updateDeviceStorageItem').mockResolvedValue(undefined);
+  const items = { 'why-key': { autoSave: false, items: ['why-key#1'] }, 'why-key#1': { id: 'why-key#1' } };
+  vi.spyOn(storage, 'getDeviceStorageItem').mockImplementation(async (k) => items[k] ?? items['why-key']);
+  const previousURL = Config.DocumentURL;
+  Config.DocumentURL = 'why-key';
+  await enableAutoSave('why-key', { method: 'IndexedDB' });
+  const waits = [];
+  document.dispatchEvent(new CustomEvent('page-data-changed', { detail: { waitUntil: (p) => waits.push(p) } }));
+  // (the words of the key, in a page; the unit tests load no translations)
+  await expect(waits[0]).rejects.toThrow('dialog.remote-sync.error.autosave-disabled');
+  items['why-key#1'].published = '2026-12-02T10:00:00Z';
+  const again = [];
+  document.dispatchEvent(new CustomEvent('page-data-changed', { detail: { waitUntil: (p) => again.push(p) } }));
+  await expect(again[0]).resolves.toBeUndefined();
+  await disableAutoSave('why-key', { method: 'IndexedDB' });
+  Config.DocumentURL = previousURL;
+  vi.restoreAllMocks();
+});

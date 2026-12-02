@@ -309,7 +309,7 @@ export async function syncLocalRemoteResource(options = {}) {
       }
       catch(error) {
         if (error.status === 412) {
-          syncLocalRemoteResource();
+          await syncLocalRemoteResource();
         }
         else {
           throw new Error(`${error.status} Unhandled status ${error}`);
@@ -385,7 +385,7 @@ export async function syncLocalRemoteResource(options = {}) {
           }
           catch(error) {
             if (error.status === 412) {
-              syncLocalRemoteResource();
+              await syncLocalRemoteResource();
             }
             // else: push failed (e.g., 403/405 on read-only remote) — silently keep local edits
           };
@@ -448,7 +448,7 @@ export async function syncLocalRemoteResource(options = {}) {
         }
         catch(error) {
           if (error.status === 412) {
-            syncLocalRemoteResource();
+            await syncLocalRemoteResource();
           }
           else {
             throw new Error(`${error.status} Unhandled status ${error}`);
@@ -477,7 +477,7 @@ export async function syncLocalRemoteResource(options = {}) {
       }
       catch (error) {
         if (error.status === 412) {
-          syncLocalRemoteResource();
+          await syncLocalRemoteResource();
         }
         else {
           throw new Error(`${error.status} Unhandled status ${error}`);
@@ -510,7 +510,7 @@ export async function pushLocalContentToRemote(localItem, headers) {
 
   console.log(`Remote updated (${response.status}).`);
 
-  updateDeviceStorageItem(id, { published: getDateTimeISO() });
+  await updateDeviceStorageItem(id, { published: getDateTimeISO() });
 
   updateResourceInfos(Config.DocumentURL, content, response, { preserveHeaders: ['wac-allow'] });
 
@@ -890,7 +890,7 @@ export async function enableAutoSave(key, options = {}) {
         }
         return;
       }
-      syncLocalRemoteResource();
+      await syncLocalRemoteResource();
     }
   }
 
@@ -925,15 +925,43 @@ export async function enableAutoSave(key, options = {}) {
     debounceTimeout = setTimeout(async () => await sync(key, options), Config.AutoSave.Timer);
   });
 
+  // A script that changed the document's data and waits until it is saved (an event page-data-changed on the document,
+  // whose detail.waitUntil takes the promise of the save, such as a form whose answers a service reads next): saved
+  // at once, not after the pause (the pause that follows saves nothing more unless more changed). The promise fails,
+  // with dokieli's words of why, when the remote does not have it
+  const saveNow = (e) => {
+    if (debounceTimeout) clearTimeout(debounceTimeout);
+    const saving = sync(key, options)
+      .then(() => notSavedReason())
+      .then((why) => { if (why) throw new Error(why); });
+    e.detail?.waitUntil?.(saving);
+  };
+
   // TODO: check remote in intervals if no input
   // Replace a previous handler so saves don't stack
   removeAutoSaveHandler(key, options.method);
   Config.AutoSave.Items[key][options.method].handler = handleInputPaste;
   Config.AutoSave.Items[key][options.method].observer = dataBlockObserver;
+  Config.AutoSave.Items[key][options.method].saveNow = saveNow;
+  document.addEventListener('page-data-changed', saveNow);
   document.addEventListener('input', handleInputPaste);
   document.addEventListener('paste', handleInputPaste);
   document.addEventListener('keydown', handleInputPaste);
   dataBlockObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['type'] });
+}
+
+// Why the document as it is here is not on the remote, in dokieli's words; none when it is (its latest copy on the
+// device is published)
+export async function notSavedReason(url = Config.DocumentURL) {
+  const storageObject = await getDeviceStorageItem(url);
+  const latest = storageObject?.items?.length ? await getDeviceStorageItem(storageObject.items[0]) : null;
+  if (!latest || latest.published) return;
+  const text = (html) => html.replace(/<[^>]*>/g, '').trim();
+  if (storageObject.autoSave === false) return i18n.t('dialog.remote-sync.error.autosave-disabled.span.textContent');
+  if (!accessModePossiblyAllowed(url, 'write')) {
+    return text(i18n.t(Config.User.IRI ? 'dialog.remote-sync.error.forbidden.span.textContent' : 'dialog.remote-sync.error.unauthenticated.span.textContent', { url }));
+  }
+  return text(i18n.t('dialog.remote-sync.error.not-saved.span.textContent'));
 }
 
 // The document's data blocks: script elements of an RDF serialization
@@ -983,6 +1011,11 @@ export async function disableLocalBackup(key, options = {}) {
 function removeAutoSaveHandler(key, method) {
   Config.AutoSave.Items[key]?.[method]?.observer?.disconnect();
   if (Config.AutoSave.Items[key]?.[method]) delete Config.AutoSave.Items[key][method].observer;
+  const saveNow = Config.AutoSave.Items[key]?.[method]?.saveNow;
+  if (saveNow) {
+    document.removeEventListener('page-data-changed', saveNow);
+    delete Config.AutoSave.Items[key][method].saveNow;
+  }
   const handler = Config.AutoSave.Items[key]?.[method]?.handler;
   if (!handler) return;
   document.removeEventListener('input', handler);
@@ -1015,7 +1048,7 @@ export async function disableAutoSave(key, options = {}) {
 export async function enableRemoteSync() {
   await updateDeviceStorageItem(Config.DocumentURL, { autoSave: true });
 
-  syncLocalRemoteResource();
+  await syncLocalRemoteResource();
 }
 
 export async function disableRemoteSync() {
