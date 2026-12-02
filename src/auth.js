@@ -52,6 +52,19 @@ if (!Config['WebExtensionEnabled']) {
     : new SessionCore({ redirect_uris: [window.location.href.split('#')[0]], client_name: "dokieli", client_uri: "https://dokie.li/", logo_uri: "https://dokie.li/media/images/logo.png" }, { database: new SessionIDB() });
 }
 
+// A script on the page that makes requests for the user (a part of the page that calls a service) asks for the user's
+// sign-in with the event page-sign-in on the document; it is given the fetch that carries it while someone is signed in
+export function answerSignIn(e) {
+  if (!Config['Session']?.isActive) return;
+  e.detail?.use?.(sessionFetch);
+}
+
+// A fetch with the user's sign-in, as the session gives it
+export function sessionFetch(input, init) {
+  return Config['Session'].authFetch(new Request(input, init));
+}
+document.addEventListener('page-sign-in', answerSignIn);
+
 export async function restoreSession() {
   if (Config['WebExtensionEnabled']) {
     await restoreExtensionSession();

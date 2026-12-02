@@ -24,6 +24,7 @@ limitations under the License.
 // The document's changes come in afterwards as remote changes.
 
 import Config from './config.js';
+import { sessionFetch } from './auth.js';
 
 const CONFIGURATION = 'https://w3id.org/codemode#configuration';
 const MODEL_KEY = 'DO.Config.Agent.Model';
@@ -97,7 +98,7 @@ const textOf = (message) => (message?.content || []).filter((c) => c.type === 't
 // running its nth script, or writing its reply (with the text so far)
 export async function runAgentInPage({ prompt, context, agent, configuration, documentURL, title, onProgress }) {
   const { open, codemodeAgent } = await codemodeBuild(agent);
-  const login = (input, init) => Config.Session.authFetch(new Request(input, init));
+  const login = sessionFetch;
   const controller = new AbortController();
   const opened = await open(configuration, { login, signal: controller.signal });
   try {
