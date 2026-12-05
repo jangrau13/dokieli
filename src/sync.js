@@ -250,7 +250,9 @@ export async function syncLocalRemoteResource(options = {}) {
   const remotePublishDate = getDateTimeISOFromDate(remoteLastModified) || getDateTimeISOFromDate(remoteDate) || getDateTimeISO();
 
   // Saved elsewhere since the snapshot was taken
+  let olderSnapshotIgnored = false;
   if (latestLocalDocumentItemObjectUnpublished && remoteLastModified && new Date(remoteLastModified) > new Date(latestLocalDocumentItemObjectUnpublished.updated)) {
+    olderSnapshotIgnored = true;
     console.log('Local unpublished snapshot is older than the remote. Ignoring it.');
     latestLocalDocumentItemObjectUnpublished = undefined;
     localContent = currentContent;
@@ -263,10 +265,17 @@ export async function syncLocalRemoteResource(options = {}) {
 
   const localRemoteHashMatch = localHash == remoteHash;
 
-  // The device copy is what the remote has: published, not a change still to save
+  // The device copy is what the remote has, as the remote answered it (200, or 304: the copy held is the remote's):
+  // published, not a change still to save. An older unsaved snapshot behind a document that is the remote's: the
+  // document as it is, published
   if (localHash && remoteHash && localRemoteHashMatch) {
-    if (latestLocalDocumentItemObjectUnpublished) {
-      await updateDeviceStorageItem(latestLocalDocumentItemObjectUnpublished.id, { published: remotePublishDate });
+    if (status === 200 || status === 304) {
+      if (latestLocalDocumentItemObjectUnpublished) {
+        await updateDeviceStorageItem(latestLocalDocumentItemObjectUnpublished.id, { published: remotePublishDate });
+      }
+      else if (olderSnapshotIgnored) {
+        await autoSave(Config.DocumentURL, { method: 'IndexedDB', published: remotePublishDate });
+      }
     }
     return;
   }

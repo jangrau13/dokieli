@@ -160,8 +160,15 @@ test('a device copy the remote already has is marked published, so that it is no
 
   try {
     await syncLocalRemoteResource();
-    expect(update).toHaveBeenCalledWith(`${url}#copy`, { published: expect.any(String) });
+    expect(update).toHaveBeenCalledWith(`${url}#copy`, { published: '2026-12-04T10:00:00.000Z' });
     expect(Config.Storage.put).not.toHaveBeenCalled();
+
+    // (a remote that did not answer with its copy: nothing is taken for saved)
+    update.mockClear();
+    Config.Storage.get = vi.fn(async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); });
+    Config.Resource[url] = { ...Config.Resource[url], data: remote };
+    await syncLocalRemoteResource();
+    expect(update).not.toHaveBeenCalled();
   }
   finally {
     Config.DocumentURL = previousURL;
