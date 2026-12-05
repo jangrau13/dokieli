@@ -263,7 +263,11 @@ export async function syncLocalRemoteResource(options = {}) {
 
   const localRemoteHashMatch = localHash == remoteHash;
 
+  // The device copy is what the remote has: published, not a change still to save
   if (localHash && remoteHash && localRemoteHashMatch) {
+    if (latestLocalDocumentItemObjectUnpublished) {
+      await updateDeviceStorageItem(latestLocalDocumentItemObjectUnpublished.id, { published: remotePublishDate });
+    }
     return;
   }
 

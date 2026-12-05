@@ -140,6 +140,37 @@ test('syncLocalRemoteResource discards unsaved device copies when asked, and kee
   }
 });
 
+test('a device copy the remote already has is marked published, so that it is not taken for a change still to save', async () => {
+  const { syncLocalRemoteResource } = await import('../../src/sync.js');
+  const { getDocument } = await import('../../src/doc.js');
+  const { getHash } = await import('../../src/util.js');
+
+  const url = 'https://example.org/same';
+  const previousURL = Config.DocumentURL;
+  const previousStorage = Config.Storage;
+  Config.DocumentURL = url;
+  const remote = getDocument(null, { ...Config.DOMProcessing, format: true, sanitize: true, normalize: true });
+  const items = {
+    [url]: { items: [`${url}#copy`] },
+    [`${url}#copy`]: { id: `${url}#copy`, content: remote, digestSRI: await getHash(remote), mediaType: 'text/html', updated: '2026-12-05T10:00:00Z' }
+  };
+  Config.Storage = { get: vi.fn(async () => new Response(remote, { headers: { 'Content-Type': 'text/html', 'Last-Modified': 'Fri, 04 Dec 2026 10:00:00 GMT' } })), put: vi.fn() };
+  vi.spyOn(storage, 'getDeviceStorageItem').mockImplementation(async key => items[key]);
+  const update = vi.spyOn(storage, 'updateDeviceStorageItem').mockResolvedValue(undefined);
+
+  try {
+    await syncLocalRemoteResource();
+    expect(update).toHaveBeenCalledWith(`${url}#copy`, { published: expect.any(String) });
+    expect(Config.Storage.put).not.toHaveBeenCalled();
+  }
+  finally {
+    Config.DocumentURL = previousURL;
+    Config.Storage = previousStorage;
+    delete Config.Resource[url];
+    vi.restoreAllMocks();
+  }
+});
+
 // The changes a MutationObserver sees while `change` runs
 async function mutationsOf(change) {
   const seen = [];
