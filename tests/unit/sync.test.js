@@ -256,8 +256,7 @@ test('a save the remote does not have fails with dokieli\'s words of why', async
   await enableAutoSave('why-key', { method: 'IndexedDB' });
   const waits = [];
   document.dispatchEvent(new CustomEvent('page-data-changed', { detail: { waitUntil: (p) => waits.push(p) } }));
-  // (the words of the key, in a page; the unit tests load no translations)
-  await expect(waits[0]).rejects.toThrow('dialog.remote-sync.error.autosave-disabled');
+  await expect(waits[0]).rejects.toThrow('Changes will be saved only locally because autosave is disabled.');
   items['why-key#1'].published = '2026-12-02T10:00:00Z';
   const again = [];
   document.dispatchEvent(new CustomEvent('page-data-changed', { detail: { waitUntil: (p) => again.push(p) } }));
